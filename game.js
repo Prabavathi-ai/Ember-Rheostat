@@ -105,6 +105,8 @@
   let powerUps = [];
   let hazards = [];
   let smokeClouds = [];
+  let fireZones = [];
+  let pistons = [];
   let shockwaves = [];
   let rheostatNodes = [];
   let particles = [];
@@ -585,7 +587,18 @@
     powerUps = [];
     hazards = [];
     smokeClouds = [];
+    fireZones = [];
+    pistons = [];
     shockwaves = [];
+    if (selectedLevel.hazards) {
+      fireZones = [
+        { rx: 0.28, ry: 0.52, r: 34, phase: 0 },
+        { rx: 0.72, ry: 0.52, r: 34, phase: Math.PI },
+      ];
+      pistons = [
+        { rx: 0.5, baseY: 0.48, amp: 0.14, speed: 1.5 + selectedLevel.id * 0.22, phase: 0, w: 46, h: 22 },
+      ];
+    }
     particles = [];
     shieldTimer = 0;
     slowTimer = 0;
@@ -889,6 +902,31 @@
         }
 
         if (s.life <= 0) smokeClouds.splice(i, 1);
+      }
+      // Fire zones: periodically flare up and damage player while active
+      for (const fz of fireZones) {
+        fz.phase += dt * 1.4;
+        const active = Math.sin(fz.phase) > 0.25;
+        if (active) {
+          const fx = width * fz.rx;
+          const fy = height * fz.ry;
+          if (Math.hypot(player.x - fx, player.y - fy) < player.radius + fz.r * 0.78) {
+            applyDamage(fx, fy);
+          }
+        }
+      }
+
+      // Moving mechanical piston obstacle
+      for (const p of pistons) {
+        p.phase += dt * p.speed;
+        const px = width * p.rx;
+        const py = height * (p.baseY + Math.sin(p.phase) * p.amp);
+        if (
+          Math.abs(player.x - px) < player.radius + p.w * 0.5 &&
+          Math.abs(player.y - py) < player.radius + p.h * 0.5
+        ) {
+          applyDamage(px, py);
+        }
       }
     }
 
@@ -1591,6 +1629,80 @@
     }
   }
 
+  function drawGear(cx, cy, outerR, teeth, angle, color) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    const innerR = outerR - 8;
+    for (let i = 0; i < teeth; i++) {
+      const a1 = (i / teeth) * Math.PI * 2;
+      const a2 = ((i + 0.35) / teeth) * Math.PI * 2;
+      const a3 = ((i + 0.5) / teeth) * Math.PI * 2;
+      const a4 = ((i + 0.85) / teeth) * Math.PI * 2;
+      if (i === 0) ctx.moveTo(Math.cos(a1) * innerR, Math.sin(a1) * innerR);
+      else ctx.lineTo(Math.cos(a1) * innerR, Math.sin(a1) * innerR);
+      ctx.lineTo(Math.cos(a2) * outerR, Math.sin(a2) * outerR);
+      ctx.lineTo(Math.cos(a3) * outerR, Math.sin(a3) * outerR);
+      ctx.lineTo(Math.cos(a4) * innerR, Math.sin(a4) * innerR);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#181314";
+    ctx.beginPath();
+    ctx.arc(0, 0, innerR * 0.38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFireZonesAndPistons() {
+    for (const fz of fireZones) {
+      const fx = width * fz.rx;
+      const fy = height * fz.ry;
+      const active = Math.sin(fz.phase) > 0.25;
+      ctx.save();
+      ctx.translate(fx, fy);
+
+      ctx.fillStyle = "#1d1514";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, fz.r, fz.r * 0.45, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = active ? "#ff6a2b" : "#4d3830";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      if (active) {
+        const g = ctx.createRadialGradient(0, -6, 2, 0, -6, fz.r);
+        g.addColorStop(0, "rgba(255, 224, 128, 0.92)");
+        g.addColorStop(0.55, "rgba(255, 92, 24, 0.65)");
+        g.addColorStop(1, "rgba(255, 50, 10, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, -6, fz.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    for (const p of pistons) {
+      const px = width * p.rx;
+      const py = height * (p.baseY + Math.sin(p.phase) * p.amp);
+      // Track rail
+      ctx.fillStyle = "#2b2324";
+      ctx.fillRect(px - 4, height * (p.baseY - p.amp), 8, height * p.amp * 2);
+      // Moving piston head
+      ctx.fillStyle = "#5c4a46";
+      ctx.beginPath();
+      ctx.roundRect(px - p.w * 0.5, py - p.h * 0.5, p.w, p.h, 5);
+      ctx.fill();
+      ctx.strokeStyle = "#ff9d42";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+
   function drawPowerUps() {
     for (const pu of powerUps) {
       const color = pu.type === "life" ? "#ff5c7a" : pu.type === "shield" ? "#7ce8ff" : "#4fd1ff";
@@ -1704,6 +1816,8 @@
     drawFactoryHall();
     drawGrid();
     drawPipes();
+    drawGear(width * 0.12, height * 0.34, 42, 10, glowPhase * 0.65, "rgba(92, 70, 56, 0.65)");
+    drawGear(width * 0.88, height * 0.34, 48, 12, -glowPhase * 0.55, "rgba(92, 70, 56, 0.65)");
     drawFurnace(width * 0.22, floorY, scale, 0.0);
     drawFurnace(width * 0.5, floorY, scale * 1.15, 2.1);
     drawFurnace(width * 0.78, floorY, scale, 4.2);
@@ -1723,6 +1837,7 @@
     }
 
     drawRheostatNodes();
+    drawFireZonesAndPistons();
     drawPowerUps();
     drawCharcoalDraft();
     drawSmokeHazards();
