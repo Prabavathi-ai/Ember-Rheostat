@@ -1824,6 +1824,10 @@
       setPaused(!paused);
       return;
     }
+    if (e.code === "KeyR") {
+      resetGame();
+      return;
+    }
     if (e.code === "KeyQ" || e.code === "BracketLeft") {
       resistance = clamp(resistance - 5, 0, 100);
       updateHUD();
