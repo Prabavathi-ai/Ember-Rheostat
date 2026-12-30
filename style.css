@@ -137,7 +137,7 @@ body {
 }
 
 .hud-resistance {
-  min-width: 138px;
+  min-width: 176px;
 }
 
 .res-head {
@@ -148,8 +148,46 @@ body {
 }
 
 .res-ohm {
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   color: var(--ember-bright);
+}
+
+.res-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0;
+}
+
+.res-step {
+  appearance: none;
+  width: 20px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid rgba(201, 151, 76, 0.35);
+  background: #211a1d;
+  color: var(--ember-core);
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.res-step:hover {
+  background: #332528;
+  border-color: var(--ember-bright);
+}
+
+#resistance-slider {
+  flex: 1 1 auto;
+  width: 96px;
+  height: 6px;
+  accent-color: var(--ember);
+  cursor: pointer;
 }
 
 .res-track {

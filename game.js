@@ -26,6 +26,9 @@
   const livesEl = document.getElementById("lives");
   const timerEl = document.getElementById("timer");
   const resistanceValueEl = document.getElementById("resistance-value");
+  const resistanceSliderEl = document.getElementById("resistance-slider");
+  const resDecBtn = document.getElementById("res-dec");
+  const resIncBtn = document.getElementById("res-inc");
   const resistanceFillEl = document.getElementById("resistance-fill");
   const resistanceBarWrapEl = document.getElementById("resistance-bar-wrap");
   const sizeReadoutEl = document.getElementById("size-readout");
@@ -161,13 +164,20 @@
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   }
 
+  function getResistanceBeltMultiplier() {
+    // Higher resistance slows the conveyor belts (0 Ω -> 1.8x, 50 Ω -> 0.98x, 100 Ω -> 0.15x)
+    return 1.8 - (clamp(resistance, 0, 100) / 100) * 1.65;
+  }
+
   function updateHUD() {
     levelBadgeEl.textContent = `${selectedLevel.id}`;
     scoreEl.textContent = `${score}`;
     timerEl.textContent = formatTime(elapsedTime);
 
     const roundedRes = Math.round(clamp(resistance, 0, 100));
-    resistanceValueEl.textContent = `${roundedRes} Ω`;
+    const resMult = getResistanceBeltMultiplier();
+    resistanceValueEl.textContent = `${roundedRes} Ω · ${resMult.toFixed(1)}x`;
+    resistanceSliderEl.value = String(roundedRes);
     resistanceFillEl.style.width = `${roundedRes}%`;
     resistanceBarWrapEl.setAttribute("aria-valuenow", String(roundedRes));
 
@@ -316,7 +326,7 @@
   function updateAmbient(dt) {
     const speedFactor = settings.reducedMotion ? 0.35 : 1;
     glowPhase += dt * 1.4 * speedFactor;
-    const beltDelta = 72 * dt * speedFactor * settings.beltSpeed;
+    const beltDelta = 72 * dt * speedFactor * settings.beltSpeed * getResistanceBeltMultiplier();
     conveyorOffset = (conveyorOffset + beltDelta) % 40;
     upperConveyorOffset = (upperConveyorOffset - beltDelta * 0.72 + 4000) % 40;
 
@@ -1081,6 +1091,16 @@
       setPaused(!paused);
       return;
     }
+    if (e.code === "KeyQ" || e.code === "BracketLeft") {
+      resistance = clamp(resistance - 5, 0, 100);
+      updateHUD();
+      return;
+    }
+    if (e.code === "KeyE" || e.code === "BracketRight") {
+      resistance = clamp(resistance + 5, 0, 100);
+      updateHUD();
+      return;
+    }
     keys.add(e.code);
   });
 
@@ -1114,6 +1134,20 @@
   overlayActionBtn.addEventListener("click", () => setPaused(false));
   overlayMenuBtn.addEventListener("click", openMenu);
   restartBtn.addEventListener("click", resetGame);
+
+  // Interactive rheostat resistance controls
+  resistanceSliderEl.addEventListener("input", () => {
+    resistance = clamp(parseFloat(resistanceSliderEl.value), 0, 100);
+    updateHUD();
+  });
+  resDecBtn.addEventListener("click", () => {
+    resistance = clamp(resistance - 5, 0, 100);
+    updateHUD();
+  });
+  resIncBtn.addEventListener("click", () => {
+    resistance = clamp(resistance + 5, 0, 100);
+    updateHUD();
+  });
 
   // Responsive resizing
   const resizeObserver = new ResizeObserver(resizeCanvas);

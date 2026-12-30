@@ -33,7 +33,12 @@
         <div class="hud-stat hud-resistance">
           <div class="res-head">
             <span class="hud-label">RESISTANCE</span>
-            <span id="resistance-value" class="hud-value res-ohm">50 Ω</span>
+            <span id="resistance-value" class="hud-value res-ohm">50 Ω · 1.0x</span>
+          </div>
+          <div class="res-controls">
+            <button id="res-dec" type="button" class="res-step" title="Decrease resistance (Q)" aria-label="Decrease resistance">−</button>
+            <input id="resistance-slider" type="range" min="0" max="100" step="1" value="50" aria-label="Rheostat resistance slider" />
+            <button id="res-inc" type="button" class="res-step" title="Increase resistance (E)" aria-label="Increase resistance">+</button>
           </div>
           <div class="res-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" id="resistance-bar-wrap">
             <div id="resistance-fill" class="res-fill" style="width: 50%"></div>
