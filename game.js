@@ -1,10 +1,10 @@
 (() => {
   const LEVELS = [
-    { id: 1, name: "I. Kindling", meta: "Calm hearth • 5 max sparks", spawnRate: 1.5, maxSparks: 5, life: 9 },
-    { id: 2, name: "II. Bellows", meta: "Steady draft • 6 max sparks", spawnRate: 1.25, maxSparks: 6, life: 7.5 },
-    { id: 3, name: "III. Temper", meta: "Hot steel • 7 max sparks", spawnRate: 1.0, maxSparks: 7, life: 6.2 },
-    { id: 4, name: "IV. Quench", meta: "Rapid cooling • 8 max sparks", spawnRate: 0.8, maxSparks: 8, life: 5.0 },
-    { id: 5, name: "V. Masterwork", meta: "White heat • 9 max sparks", spawnRate: 0.65, maxSparks: 9, life: 4.2 },
+    { id: 1, name: "I. Kindling", meta: "Beginner • 2 rheostat nodes • 2 belts • No hazards", spawnRate: 1.5, maxSparks: 5, life: 9, hazards: false, nodeCount: 2 },
+    { id: 2, name: "II. Bellows", meta: "Steady draft • 6 max sparks • Hazards on", spawnRate: 1.25, maxSparks: 6, life: 7.5, hazards: true, nodeCount: 0 },
+    { id: 3, name: "III. Temper", meta: "Hot steel • 7 max sparks • Hazards on", spawnRate: 1.0, maxSparks: 7, life: 6.2, hazards: true, nodeCount: 0 },
+    { id: 4, name: "IV. Quench", meta: "Rapid cooling • 8 max sparks • Hazards on", spawnRate: 0.8, maxSparks: 8, life: 5.0, hazards: true, nodeCount: 0 },
+    { id: 5, name: "V. Masterwork", meta: "White heat • 9 max sparks • Hazards on", spawnRate: 0.65, maxSparks: 9, life: 4.2, hazards: true, nodeCount: 0 },
   ];
 
   const DEFAULT_SETTINGS = {
@@ -99,6 +99,7 @@
   let sparks = [];
   let hazards = [];
   let shockwaves = [];
+  let rheostatNodes = [];
   let particles = [];
   let ambientEmbers = [];
   let steamPuffs = [];
@@ -407,6 +408,13 @@
     hazards = [];
     shockwaves = [];
     particles = [];
+    rheostatNodes = [];
+    if (selectedLevel.nodeCount > 0) {
+      rheostatNodes = [
+        { rx: 0.3, ry: 0.56, delta: -15, label: "−15 Ω", cooldown: 0, pulse: 0 },
+        { rx: 0.7, ry: 0.56, delta: +15, label: "+15 Ω", cooldown: 0, pulse: Math.PI },
+      ];
+    }
     spawnTimer = 0.25;
     hazardTimer = Math.max(1.2, 2.4 - selectedLevel.id * 0.2);
     player.x = width / 2;
@@ -577,11 +585,37 @@
       if (s.life <= 0) sparks.splice(i, 1);
     }
 
-    // Falling molten slag hazards with warning telegraphs
-    hazardTimer -= dt;
-    if (hazardTimer <= 0 && hazards.length < 2 + Math.floor(selectedLevel.id / 2)) {
-      spawnHazard();
-      hazardTimer = Math.max(0.95, 2.5 - selectedLevel.id * 0.28) * (0.85 + Math.random() * 0.35);
+    // Interactive rheostat nodes (beginner level)
+    for (const node of rheostatNodes) {
+      node.pulse += dt * 3.5;
+      if (node.cooldown > 0) node.cooldown = Math.max(0, node.cooldown - dt);
+
+      const nx = width * node.rx;
+      const ny = height * node.ry;
+      if (node.cooldown <= 0 && Math.hypot(player.x - nx, player.y - ny) < player.radius + 26) {
+        resistance = clamp(resistance + node.delta, 0, 100);
+        node.cooldown = 0.85;
+        shockwaves.push({
+          x: nx,
+          y: ny,
+          r: 8,
+          maxR: 48,
+          life: 0.35,
+          maxLife: 0.35,
+          color: node.delta < 0 ? "#4f9cff" : "#ff9d42",
+        });
+        burstParticles(nx, ny, node.delta < 0 ? "#6bb3ff" : "#ffb347", 12);
+        playSwitchSound(node.delta < 0);
+      }
+    }
+
+    // Falling molten slag hazards with warning telegraphs (disabled on beginner level)
+    if (selectedLevel.hazards) {
+      hazardTimer -= dt;
+      if (hazardTimer <= 0 && hazards.length < 2 + Math.floor(selectedLevel.id / 2)) {
+        spawnHazard();
+        hazardTimer = Math.max(0.95, 2.5 - selectedLevel.id * 0.28) * (0.85 + Math.random() * 0.35);
+      }
     }
 
     for (let i = hazards.length - 1; i >= 0; i--) {
@@ -1116,6 +1150,47 @@
     }
   }
 
+  function drawRheostatNodes() {
+    for (const node of rheostatNodes) {
+      const nx = width * node.rx;
+      const ny = height * node.ry;
+      const isCool = node.delta < 0;
+      const baseColor = isCool ? "#4f9cff" : "#ff8c33";
+      const glow = 0.65 + Math.sin(node.pulse) * 0.25;
+      const ready = node.cooldown <= 0;
+
+      ctx.save();
+      ctx.translate(nx, ny);
+
+      // Soft radial aura
+      const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, 38);
+      halo.addColorStop(0, isCool ? `rgba(79, 156, 255, ${0.32 * glow})` : `rgba(255, 140, 51, ${0.32 * glow})`);
+      halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, 38, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Brass node housing
+      ctx.fillStyle = ready ? "#241d1e" : "#161213";
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = ready ? baseColor : "#4a3d38";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Label
+      ctx.fillStyle = ready ? "#ffe9c6" : "#8a7b72";
+      ctx.font = "bold 11px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(node.label, 0, 1);
+
+      ctx.restore();
+    }
+  }
+
   function drawHazards() {
     for (const h of hazards) {
       const progress = clamp(h.warnElapsed / h.warnTime, 0, 1);
@@ -1209,6 +1284,7 @@
       return;
     }
 
+    drawRheostatNodes();
     drawHazards();
     drawShockwaves();
 
