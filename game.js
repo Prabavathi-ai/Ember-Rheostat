@@ -32,6 +32,7 @@
   const resistanceFillEl = document.getElementById("resistance-fill");
   const resistanceBarWrapEl = document.getElementById("resistance-bar-wrap");
   const sizeReadoutEl = document.getElementById("size-readout");
+  const audioBtn = document.getElementById("btn-audio");
   const menuBtn = document.getElementById("btn-menu");
   const pauseBtn = document.getElementById("toggle-pause");
   const restartBtn = document.getElementById("btn-restart");
@@ -131,16 +132,86 @@
   ];
 
   let audioCtx = null;
-  function playSwitchSound(isOn) {
+  let audioMuted = false;
+  let ambientNodes = null;
+  let victory = false;
+
+  function ensureAudio() {
+    if (audioMuted) return null;
     try {
       const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContextCtor) return;
+      if (!AudioContextCtor) return null;
       if (!audioCtx) audioCtx = new AudioContextCtor();
       if (audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    } catch {
+      return null;
+    }
+  }
 
-      const now = audioCtx.currentTime;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
+  function startAmbientAudio() {
+    const ac = ensureAudio();
+    if (!ac || ambientNodes) return;
+    try {
+      // Soft furnace noise bed
+      const bufSize = ac.sampleRate * 2;
+      const buf = ac.createBuffer(1, bufSize, ac.sampleRate);
+      const data = buf.getChannelData(0);
+      let lastOut = 0;
+      for (let i = 0; i < bufSize; i++) {
+        const white = Math.random() * 2 - 1;
+        data[i] = (lastOut + 0.03 * white) / 1.03;
+        lastOut = data[i];
+        data[i] *= 2.4;
+      }
+      const noise = ac.createBufferSource();
+      noise.buffer = buf;
+      noise.loop = true;
+
+      const filter = ac.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 260;
+
+      const noiseGain = ac.createGain();
+      noiseGain.gain.value = 0.07;
+
+      noise.connect(filter);
+      filter.connect(noiseGain);
+      noiseGain.connect(ac.destination);
+      noise.start();
+
+      // Subtle warm forge drone (background music bed)
+      const drone = ac.createOscillator();
+      drone.type = "triangle";
+      drone.frequency.value = 73.42; // D2
+      const droneGain = ac.createGain();
+      droneGain.gain.value = 0.025;
+      drone.connect(droneGain);
+      droneGain.connect(ac.destination);
+      drone.start();
+
+      ambientNodes = { noise, noiseGain, drone, droneGain };
+    } catch {
+      // ignore audio init errors
+    }
+  }
+
+  function setAudioMuted(nextMuted) {
+    audioMuted = nextMuted;
+    audioBtn.textContent = audioMuted ? "Sound: Off" : "Sound: On";
+    if (ambientNodes && audioCtx) {
+      ambientNodes.noiseGain.gain.setTargetAtTime(audioMuted ? 0 : 0.07, audioCtx.currentTime, 0.15);
+      ambientNodes.droneGain.gain.setTargetAtTime(audioMuted ? 0 : 0.025, audioCtx.currentTime, 0.15);
+    }
+  }
+
+  function playSwitchSound(isOn) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    try {
+      const now = ac.currentTime;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
       osc.type = isOn ? "triangle" : "square";
       osc.frequency.setValueAtTime(isOn ? 520 : 280, now);
       osc.frequency.exponentialRampToValueAtTime(isOn ? 180 : 95, now + 0.065);
@@ -149,11 +220,57 @@
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
 
       osc.connect(gain);
-      gain.connect(audioCtx.destination);
+      gain.connect(ac.destination);
       osc.start(now);
       osc.stop(now + 0.08);
     } catch {
       // Audio unavailable or blocked
+    }
+  }
+
+  function playCollisionSound() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    try {
+      const now = ac.currentTime;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.22);
+
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    } catch {
+      // ignore
+    }
+  }
+
+  function playVictorySound() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    try {
+      const notes = [293.66, 369.99, 440, 587.33]; // D4 F#4 A4 D5
+      notes.forEach((freq, idx) => {
+        const start = ac.currentTime + idx * 0.1;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.12, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.35);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(start);
+        osc.stop(start + 0.38);
+      });
+    } catch {
+      // ignore
     }
   }
 
@@ -252,6 +369,7 @@
     menuLayer.classList.add("hidden");
     hudEl.classList.remove("hidden");
     switchConsoleEl.classList.remove("hidden");
+    startAmbientAudio();
     resetGame();
   }
 
@@ -373,12 +491,13 @@
   }
 
   function applyDamage(sourceX, sourceY) {
-    if (invulnTimer > 0 || gameOver) return;
+    if (invulnTimer > 0 || gameOver || victory) return;
     lives = Math.max(0, lives - 1);
     invulnTimer = 1.25;
     shakeTime = 0.28;
     shakeIntensity = 9;
     triggerHitFlash();
+    playCollisionSound();
 
     // Knockback away from impact point
     const dx = player.x - sourceX;
@@ -401,12 +520,26 @@
     }
   }
 
+  function triggerVictory() {
+    victory = true;
+    paused = true;
+    playVictorySound();
+    burstParticles(player.x, player.y, "#ffe59a", 30);
+    shockwaves.push({ x: player.x, y: player.y, r: 10, maxR: 120, life: 0.6, maxLife: 0.6, color: "#ffd369" });
+    overlayTitleEl.textContent = "Forge Mastered!";
+    const hasNext = selectedLevel.id < LEVELS.length;
+    overlaySubtitleEl.textContent = `Level ${selectedLevel.id} cleared in ${formatTime(elapsedTime)} · Score: ${score}`;
+    overlayActionBtn.textContent = hasNext ? "Next Level" : "Play Again";
+    overlayEl.classList.remove("hidden");
+  }
+
   function resetGame() {
     score = 0;
     lives = maxLives;
     elapsedTime = 0;
     resistance = 50;
     gameOver = false;
+    victory = false;
     invulnTimer = 0;
     shakeTime = 0;
     shakeIntensity = 0;
@@ -599,6 +732,9 @@
         resistance = clamp(resistance + 6, 0, 100);
         burstParticles(s.x, s.y, "#ffb347", 16);
         sparks.splice(i, 1);
+        if (!victory && score >= selectedLevel.id * 100) {
+          triggerVictory();
+        }
         continue;
       }
 
@@ -1726,10 +1862,20 @@
     pointer.active = false;
   });
 
+  audioBtn.addEventListener("click", () => {
+    setAudioMuted(!audioMuted);
+    if (!audioMuted) startAmbientAudio();
+  });
   menuBtn.addEventListener("click", openMenu);
   pauseBtn.addEventListener("click", () => setPaused(!paused));
   overlayActionBtn.addEventListener("click", () => {
-    if (gameOver) {
+    if (victory) {
+      if (selectedLevel.id < LEVELS.length) {
+        selectedLevel = LEVELS[selectedLevel.id];
+        renderLevelCards();
+      }
+      resetGame();
+    } else if (gameOver) {
       resetGame();
     } else {
       setPaused(false);
