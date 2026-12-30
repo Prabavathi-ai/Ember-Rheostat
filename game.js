@@ -76,6 +76,7 @@
   let resistance = 50;
   let selectedLevel = LEVELS[0];
   let unlockedLevel = loadUnlockedLevel();
+  let progress = loadProgress();
   let settings = loadSettings();
   let lastTime = 0;
   let spawnTimer = 0;
@@ -286,6 +287,26 @@
     }
   }
 
+  function loadProgress() {
+    try {
+      const raw = JSON.parse(localStorage.getItem("ember-rheostat-progress") || "{}");
+      return {
+        highScores: raw.highScores || {},
+        completed: raw.completed || {},
+      };
+    } catch {
+      return { highScores: {}, completed: {} };
+    }
+  }
+
+  function saveProgress() {
+    try {
+      localStorage.setItem("ember-rheostat-progress", JSON.stringify(progress));
+    } catch {
+      // ignore
+    }
+  }
+
   function loadUnlockedLevel() {
     try {
       const val = parseInt(localStorage.getItem("ember-rheostat-unlocked") || "1", 10);
@@ -339,8 +360,12 @@
         "level-card" +
         (lvl.id === selectedLevel.id ? " selected" : "") +
         (locked ? " locked" : "");
-      const metaText = locked ? "Locked • Complete previous trial" : lvl.meta;
-      card.innerHTML = `<span class="lvl-name">${locked ? "🔒 " : ""}${lvl.name}</span><span class="lvl-meta">${metaText}</span>`;
+      const best = progress.highScores[lvl.id] || 0;
+      const done = Boolean(progress.completed[lvl.id]);
+      const badge = done ? "★ " : "";
+      const bestText = best > 0 ? ` • Best: ${best}` : "";
+      const metaText = locked ? "Locked • Complete previous trial" : lvl.meta + bestText;
+      card.innerHTML = `<span class="lvl-name">${locked ? "🔒 " : badge}${lvl.name}</span><span class="lvl-meta">${metaText}</span>`;
       if (!locked) {
         card.addEventListener("click", () => {
           selectedLevel = lvl;
@@ -560,17 +585,29 @@
   function triggerVictory() {
     victory = true;
     paused = true;
+    let bonusNote = "";
+    if (lives === maxLives) {
+      score += 50;
+      bonusNote = " · +50 Flawless Bonus!";
+    }
+    progress.completed[selectedLevel.id] = true;
+    const prevBest = progress.highScores[selectedLevel.id] || 0;
+    if (score > prevBest) {
+      progress.highScores[selectedLevel.id] = score;
+    }
+    saveProgress();
     if (selectedLevel.id >= unlockedLevel && unlockedLevel < LEVELS.length) {
       unlockedLevel = selectedLevel.id + 1;
       saveUnlockedLevel();
-      renderLevelCards();
     }
+    renderLevelCards();
     playVictorySound();
     burstParticles(player.x, player.y, "#ffe59a", 30);
     shockwaves.push({ x: player.x, y: player.y, r: 10, maxR: 120, life: 0.6, maxLife: 0.6, color: "#ffd369" });
+    const achievement = selectedLevel.id === 5 ? " 🏆 Forge Master" : lives === maxLives ? " 🏅 Flawless Forging" : " ✦ Trial Cleared";
     overlayTitleEl.textContent = "Forge Mastered!";
     const hasNext = selectedLevel.id < LEVELS.length;
-    overlaySubtitleEl.textContent = `Level ${selectedLevel.id} cleared in ${formatTime(elapsedTime)} · Score: ${score}`;
+    overlaySubtitleEl.textContent = `Level ${selectedLevel.id} cleared in ${formatTime(elapsedTime)} · Score: ${score}${bonusNote}${achievement}`;
     overlayActionBtn.textContent = hasNext ? "Next Level" : "Play Again";
     overlayEl.classList.remove("hidden");
   }
