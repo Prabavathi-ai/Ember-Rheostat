@@ -102,6 +102,7 @@
   };
 
   let sparks = [];
+  let powerUps = [];
   let hazards = [];
   let smokeClouds = [];
   let shockwaves = [];
@@ -112,6 +113,9 @@
   let conveyorOffset = 0;
   let upperConveyorOffset = 0;
   let midConveyorOffset = 0;
+  let powerUpTimer = 8.0;
+  let shieldTimer = 0;
+  let slowTimer = 0;
   let hazardTimer = 2.0;
   let draftTimer = 5.5;
   let activeDraft = null; // { dir: 1|-1, warn: number, life: number, y: number, bandH: number }
@@ -520,7 +524,7 @@
   }
 
   function applyDamage(sourceX, sourceY) {
-    if (invulnTimer > 0 || gameOver || victory) return;
+    if (invulnTimer > 0 || shieldTimer > 0 || gameOver || victory) return;
     lives = Math.max(0, lives - 1);
     invulnTimer = 1.25;
     shakeTime = 0.28;
@@ -578,10 +582,14 @@
     shakeTime = 0;
     shakeIntensity = 0;
     sparks = [];
+    powerUps = [];
     hazards = [];
     smokeClouds = [];
     shockwaves = [];
     particles = [];
+    shieldTimer = 0;
+    slowTimer = 0;
+    powerUpTimer = 7.5;
     activeDraft = null;
     draftTimer = Math.max(4.0, 6.5 - selectedLevel.id * 0.4);
     smokeTimer = Math.max(3.0, 5.2 - selectedLevel.id * 0.35);
@@ -636,8 +644,9 @@
     const speedFactor = settings.reducedMotion ? 0.35 : 1;
     glowPhase += dt * (switches.bellows ? 1.85 : 1.1) * speedFactor;
     const levelBeltMult = mode === "playing" ? selectedLevel.beltMult : 1;
+    const slowMult = slowTimer > 0 ? 0.55 : 1;
     const beltDelta = switches.belts
-      ? 72 * dt * speedFactor * settings.beltSpeed * getResistanceBeltMultiplier() * levelBeltMult
+      ? 72 * dt * speedFactor * settings.beltSpeed * getResistanceBeltMultiplier() * levelBeltMult * slowMult
       : 0;
     conveyorOffset = (conveyorOffset + beltDelta) % 40;
     upperConveyorOffset = (upperConveyorOffset - beltDelta * 0.72 + 4000) % 40;
@@ -678,6 +687,8 @@
   function updateGame(dt) {
     elapsedTime += dt;
     if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - dt);
+    if (shieldTimer > 0) shieldTimer = Math.max(0, shieldTimer - dt);
+    if (slowTimer > 0) slowTimer = Math.max(0, slowTimer - dt);
     if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
 
     // Gentle resistance drift toward baseline based on level heat
@@ -969,6 +980,54 @@
           }
         }
       }
+    }
+
+    // Collectible power-ups: speed control, extra life, collision shield
+    powerUpTimer -= dt;
+    if (powerUpTimer <= 0 && powerUps.length < 2) {
+      const types = ["speed", "life", "shield"];
+      const type = types[Math.floor(Math.random() * types.length)];
+      const margin = 44;
+      powerUps.push({
+        type,
+        x: margin + Math.random() * Math.max(1, width - margin * 2),
+        y: clamp(height * 0.3 + Math.random() * height * 0.48, 80, height - 60),
+        radius: 15,
+        life: 10,
+        pulse: 0,
+      });
+      powerUpTimer = 9 + Math.random() * 5;
+    }
+
+    for (let i = powerUps.length - 1; i >= 0; i--) {
+      const pu = powerUps[i];
+      pu.pulse += dt * 4.5;
+      pu.life -= dt;
+      if (Math.hypot(player.x - pu.x, player.y - pu.y) < player.radius + pu.radius) {
+        if (pu.type === "speed") {
+          slowTimer = 6.0;
+          burstParticles(pu.x, pu.y, "#4fd1ff", 18);
+        } else if (pu.type === "life") {
+          lives = Math.min(maxLives, lives + 1);
+          burstParticles(pu.x, pu.y, "#ff5c7a", 18);
+        } else {
+          shieldTimer = 6.0;
+          burstParticles(pu.x, pu.y, "#7ce8ff", 18);
+        }
+        shockwaves.push({
+          x: pu.x,
+          y: pu.y,
+          r: 8,
+          maxR: 54,
+          life: 0.38,
+          maxLife: 0.38,
+          color: pu.type === "life" ? "#ff5c7a" : "#4fd1ff",
+        });
+        playSwitchSound(true);
+        powerUps.splice(i, 1);
+        continue;
+      }
+      if (pu.life <= 0) powerUps.splice(i, 1);
     }
 
     // Update shockwaves
@@ -1532,6 +1591,41 @@
     }
   }
 
+  function drawPowerUps() {
+    for (const pu of powerUps) {
+      const color = pu.type === "life" ? "#ff5c7a" : pu.type === "shield" ? "#7ce8ff" : "#4fd1ff";
+      const glyph = pu.type === "life" ? "♥" : pu.type === "shield" ? "🛡" : "⚡";
+      const bob = Math.sin(pu.pulse) * 3.5;
+
+      ctx.save();
+      ctx.translate(pu.x, pu.y + bob);
+
+      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 28);
+      glow.addColorStop(0, color + "88");
+      glow.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#181418";
+      ctx.beginPath();
+      ctx.arc(0, 0, pu.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.font = "14px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#fff";
+      ctx.fillText(glyph, 0, 1);
+
+      ctx.restore();
+    }
+  }
+
   function drawHazards() {
     for (const h of hazards) {
       const progress = clamp(h.warnElapsed / h.warnTime, 0, 1);
@@ -1629,6 +1723,7 @@
     }
 
     drawRheostatNodes();
+    drawPowerUps();
     drawCharcoalDraft();
     drawSmokeHazards();
     drawHazards();
@@ -1666,6 +1761,16 @@
 
     if (invulnTimer <= 0 || Math.floor(invulnTimer * 14) % 2 === 0) {
       drawPlayer();
+    }
+    if (shieldTimer > 0) {
+      ctx.save();
+      ctx.translate(player.x, player.y);
+      ctx.strokeStyle = `rgba(124, 232, 255, ${0.55 + Math.sin(glowPhase * 6) * 0.25})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, player.radius + 13, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
     ctx.restore();
   }
