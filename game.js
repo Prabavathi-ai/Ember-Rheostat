@@ -95,6 +95,9 @@
     facing: 1,
     animTime: 0,
     speedRatio: 0,
+    dashCooldown: 0,
+    dashTimer: 0,
+    hammerStrike: 0,
   };
 
   let sparks = [];
@@ -701,6 +704,9 @@
 
     player.speedRatio = clamp(Math.hypot(player.vx, player.vy) / Math.max(1, maxSpeed), 0, 1);
     player.animTime += dt * (2.6 + player.speedRatio * 9.5);
+    if (player.dashCooldown > 0) player.dashCooldown = Math.max(0, player.dashCooldown - dt);
+    if (player.dashTimer > 0) player.dashTimer = Math.max(0, player.dashTimer - dt);
+    if (player.hammerStrike > 0) player.hammerStrike = Math.max(0, player.hammerStrike - dt * 5.2);
 
     // Subtle ember dust puff behind boots while running
     if (player.speedRatio > 0.55 && Math.random() < dt * 14) {
@@ -730,6 +736,7 @@
       if (Math.hypot(player.x - s.x, player.y - s.y) < player.radius + s.radius) {
         score += 10;
         resistance = clamp(resistance + 6, 0, 100);
+        player.hammerStrike = 1;
         burstParticles(s.x, s.y, "#ffb347", 16);
         sparks.splice(i, 1);
         if (!victory && score >= selectedLevel.id * 100) {
@@ -1729,10 +1736,10 @@
     ctx.arc(5, -21, 1.6, 0, Math.PI * 2);
     ctx.fill();
 
-    // Front arm & forging hammer
+    // Front arm & forging hammer (swings smoothly + strikes on spark pickup)
     ctx.save();
     ctx.translate(6, -5);
-    ctx.rotate(armSwing - 0.2);
+    ctx.rotate(armSwing - 0.2 + Math.sin(player.hammerStrike * Math.PI) * 1.15);
 
     // Forearm
     ctx.fillStyle = "#c9926b";
@@ -1826,6 +1833,18 @@
     }
     if (e.code === "KeyR") {
       resetGame();
+      return;
+    }
+    if ((e.code === "ShiftLeft" || e.code === "ShiftRight") && player.dashCooldown <= 0 && !paused) {
+      const len = Math.hypot(player.vx, player.vy);
+      const dx = len > 10 ? player.vx / len : player.facing;
+      const dy = len > 10 ? player.vy / len : 0;
+      player.vx = dx * player.baseSpeed * 2.15;
+      player.vy = dy * player.baseSpeed * 2.15;
+      player.dashCooldown = 1.1;
+      player.dashTimer = 0.2;
+      burstParticles(player.x, player.y + 8, "#ff9d42", 12);
+      playSwitchSound(true);
       return;
     }
     if (e.code === "KeyQ" || e.code === "BracketLeft") {
