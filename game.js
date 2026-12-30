@@ -107,6 +107,8 @@
   let smokeClouds = [];
   let fireZones = [];
   let pistons = [];
+  let boss = null;
+  let bossOrbs = [];
   let shockwaves = [];
   let rheostatNodes = [];
   let particles = [];
@@ -589,7 +591,20 @@
     smokeClouds = [];
     fireZones = [];
     pistons = [];
+    boss = null;
+    bossOrbs = [];
     shockwaves = [];
+    if (selectedLevel.id === 5) {
+      boss = {
+        x: width * 0.5,
+        y: height * 0.24,
+        dir: 1,
+        hp: 100,
+        maxHp: 100,
+        fireTimer: 2.2,
+        hitFlash: 0,
+      };
+    }
     if (selectedLevel.hazards) {
       fireZones = [
         { rx: 0.28, ry: 0.52, r: 34, phase: 0 },
@@ -794,7 +809,17 @@
         player.hammerStrike = 1;
         burstParticles(s.x, s.y, "#ffb347", 16);
         sparks.splice(i, 1);
-        if (!victory && score >= selectedLevel.id * 100) {
+        if (boss) {
+          boss.hp = Math.max(0, boss.hp - 15);
+          boss.hitFlash = 0.2;
+          burstParticles(boss.x, boss.y, "#ffe59a", 18);
+          shockwaves.push({ x: boss.x, y: boss.y, r: 10, maxR: 72, life: 0.35, maxLife: 0.35, color: "#ffd369" });
+          if (boss.hp <= 0 && !victory) {
+            boss = null;
+            bossOrbs = [];
+            triggerVictory();
+          }
+        } else if (!victory && score >= selectedLevel.id * 100) {
           triggerVictory();
         }
         continue;
@@ -1066,6 +1091,50 @@
         continue;
       }
       if (pu.life <= 0) powerUps.splice(i, 1);
+    }
+
+    // Final-level Mechanical Furnace Guardian
+    if (boss) {
+      if (boss.hitFlash > 0) boss.hitFlash = Math.max(0, boss.hitFlash - dt);
+      boss.x += boss.dir * 135 * dt;
+      boss.y = height * 0.24 + Math.sin(glowPhase * 1.6) * 10;
+      if (boss.x < 110) boss.dir = 1;
+      if (boss.x > width - 110) boss.dir = -1;
+
+      boss.fireTimer -= dt;
+      if (boss.fireTimer <= 0) {
+        const dx = player.x - boss.x;
+        const dy = player.y - boss.y;
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        bossOrbs.push({
+          x: boss.x,
+          y: boss.y + 22,
+          vx: (dx / dist) * 260,
+          vy: (dy / dist) * 260,
+          r: 10,
+          life: 4.5,
+        });
+        boss.fireTimer = Math.max(1.1, 2.2 - (1 - boss.hp / boss.maxHp) * 0.85);
+      }
+
+      if (Math.hypot(player.x - boss.x, player.y - boss.y) < player.radius + 36) {
+        applyDamage(boss.x, boss.y);
+      }
+    }
+
+    for (let i = bossOrbs.length - 1; i >= 0; i--) {
+      const o = bossOrbs[i];
+      o.x += o.vx * dt;
+      o.y += o.vy * dt;
+      o.life -= dt;
+      if (Math.hypot(player.x - o.x, player.y - o.y) < player.radius + o.r) {
+        applyDamage(o.x, o.y);
+        bossOrbs.splice(i, 1);
+        continue;
+      }
+      if (o.life <= 0 || o.x < -30 || o.x > width + 30 || o.y > height + 30) {
+        bossOrbs.splice(i, 1);
+      }
     }
 
     // Update shockwaves
@@ -1703,6 +1772,77 @@
     }
   }
 
+  function drawBoss() {
+    if (boss) {
+      ctx.save();
+      ctx.translate(boss.x, boss.y);
+
+      // Guardian aura
+      const aura = ctx.createRadialGradient(0, 0, 10, 0, 0, 74);
+      aura.addColorStop(0, "rgba(255, 110, 38, 0.42)");
+      aura.addColorStop(1, "rgba(255, 60, 10, 0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, 74, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Side spinning gears
+      drawGear(-44, 0, 18, 8, glowPhase * 2.2, "#8c694a");
+      drawGear(44, 0, 18, 8, -glowPhase * 2.2, "#8c694a");
+
+      // Armored cast-iron chassis
+      ctx.fillStyle = boss.hitFlash > 0 ? "#ffe5a3" : "#2c2224";
+      ctx.beginPath();
+      ctx.roundRect(-38, -28, 76, 56, 12);
+      ctx.fill();
+      ctx.strokeStyle = "#c9974c";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Glowing furnace core chest
+      const core = ctx.createRadialGradient(0, 4, 2, 0, 4, 18);
+      core.addColorStop(0, "#fff2c2");
+      core.addColorStop(0.55, "#ff7a2b");
+      core.addColorStop(1, "#701808");
+      ctx.fillStyle = core;
+      ctx.beginPath();
+      ctx.arc(0, 4, 17, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Sweeping cyclops sensor eye
+      ctx.fillStyle = "#161113";
+      ctx.fillRect(-20, -18, 40, 10);
+      const eyeX = Math.sin(glowPhase * 3.5) * 12;
+      ctx.fillStyle = "#ff4a1f";
+      ctx.beginPath();
+      ctx.arc(eyeX, -13, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Floating HP bar
+      const barW = 78;
+      ctx.fillStyle = "#140f11";
+      ctx.fillRect(-barW / 2, -44, barW, 8);
+      ctx.fillStyle = "#ff5b26";
+      ctx.fillRect(-barW / 2 + 1, -43, (barW - 2) * (boss.hp / boss.maxHp), 6);
+      ctx.strokeStyle = "#c9974c";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-barW / 2, -44, barW, 8);
+
+      ctx.restore();
+    }
+
+    for (const o of bossOrbs) {
+      const g = ctx.createRadialGradient(o.x, o.y, 1, o.x, o.y, o.r * 2);
+      g.addColorStop(0, "#fff0bd");
+      g.addColorStop(0.5, "#ff6824");
+      g.addColorStop(1, "rgba(255, 40, 10, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(o.x, o.y, o.r * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   function drawPowerUps() {
     for (const pu of powerUps) {
       const color = pu.type === "life" ? "#ff5c7a" : pu.type === "shield" ? "#7ce8ff" : "#4fd1ff";
@@ -1842,6 +1982,7 @@
     drawCharcoalDraft();
     drawSmokeHazards();
     drawHazards();
+    drawBoss();
     drawShockwaves();
 
     // Sparks
