@@ -57,6 +57,25 @@
     <main id="canvas-wrap">
       <canvas id="game-canvas" aria-label="HTML5 Canvas Game"></canvas>
 
+      <!-- Interactive Mechanical Switch Console (visible during gameplay) -->
+      <aside id="switch-console" class="switch-console hidden" aria-label="Forge mechanical switches">
+        <button id="sw-bellows" type="button" class="mech-switch active" aria-pressed="true" data-switch="bellows">
+          <span class="lamp" aria-hidden="true"></span>
+          <span class="switch-track"><span class="switch-lever"></span></span>
+          <span class="switch-label">BELLOWS</span>
+        </button>
+        <button id="sw-belts" type="button" class="mech-switch active" aria-pressed="true" data-switch="belts">
+          <span class="lamp" aria-hidden="true"></span>
+          <span class="switch-track"><span class="switch-lever"></span></span>
+          <span class="switch-label">BELTS</span>
+        </button>
+        <button id="sw-vent" type="button" class="mech-switch" aria-pressed="false" data-switch="vent">
+          <span class="lamp" aria-hidden="true"></span>
+          <span class="switch-track"><span class="switch-lever"></span></span>
+          <span class="switch-label">VENT</span>
+        </button>
+      </aside>
+
       <!-- Animated Blacksmith Main Menu & Sub-panels -->
       <section id="menu-layer" class="menu-layer" aria-label="Main Menu">
         <div class="forge-vignette" aria-hidden="true"></div>

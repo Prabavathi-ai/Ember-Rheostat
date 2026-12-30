@@ -57,6 +57,8 @@
   const overlaySubtitleEl = document.getElementById("overlay-subtitle");
   const overlayActionBtn = document.getElementById("overlay-action");
   const overlayMenuBtn = document.getElementById("overlay-menu");
+  const switchConsoleEl = document.getElementById("switch-console");
+  const switchButtons = document.querySelectorAll(".mech-switch");
 
   // Responsive canvas dimensions
   let width = 800;
@@ -107,6 +109,39 @@
   let shakeIntensity = 0;
   let invulnTimer = 0;
   let gameOver = false;
+
+  const switches = {
+    bellows: true,
+    belts: true,
+    vent: false,
+  };
+
+  let audioCtx = null;
+  function playSwitchSound(isOn) {
+    try {
+      const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextCtor) return;
+      if (!audioCtx) audioCtx = new AudioContextCtor();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = isOn ? "triangle" : "square";
+      osc.frequency.setValueAtTime(isOn ? 520 : 280, now);
+      osc.frequency.exponentialRampToValueAtTime(isOn ? 180 : 95, now + 0.065);
+
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    } catch {
+      // Audio unavailable or blocked
+    }
+  }
 
   function loadSettings() {
     try {
@@ -161,6 +196,7 @@
     keys.clear();
     pointer.active = false;
     hudEl.classList.add("hidden");
+    switchConsoleEl.classList.add("hidden");
     overlayEl.classList.add("hidden");
     menuLayer.classList.remove("hidden");
     showPanel("main");
@@ -201,6 +237,7 @@
     mode = "playing";
     menuLayer.classList.add("hidden");
     hudEl.classList.remove("hidden");
+    switchConsoleEl.classList.remove("hidden");
     resetGame();
   }
 
@@ -397,8 +434,10 @@
 
   function updateAmbient(dt) {
     const speedFactor = settings.reducedMotion ? 0.35 : 1;
-    glowPhase += dt * 1.4 * speedFactor;
-    const beltDelta = 72 * dt * speedFactor * settings.beltSpeed * getResistanceBeltMultiplier();
+    glowPhase += dt * (switches.bellows ? 1.85 : 1.1) * speedFactor;
+    const beltDelta = switches.belts
+      ? 72 * dt * speedFactor * settings.beltSpeed * getResistanceBeltMultiplier()
+      : 0;
     conveyorOffset = (conveyorOffset + beltDelta) % 40;
     upperConveyorOffset = (upperConveyorOffset - beltDelta * 0.72 + 4000) % 40;
 
@@ -413,7 +452,8 @@
     }
 
     // Spawn occasional steam puffs from overhead pipe valves
-    if (Math.random() < dt * (settings.reducedMotion ? 1.2 : 3.2)) {
+    const steamRate = (switches.vent ? 9.5 : 3.2) * (settings.reducedMotion ? 0.4 : 1);
+    if (Math.random() < dt * steamRate) {
       const valveX = Math.random() < 0.5 ? width * 0.24 : width * 0.76;
       steamPuffs.push(createSteamPuff(valveX, height * 0.2));
     }
@@ -1382,6 +1422,18 @@
   resIncBtn.addEventListener("click", () => {
     resistance = clamp(resistance + 5, 0, 100);
     updateHUD();
+  });
+
+  // Mechanical switch toggles with sound effects
+  switchButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.switch;
+      if (!key || !(key in switches)) return;
+      switches[key] = !switches[key];
+      btn.classList.toggle("active", switches[key]);
+      btn.setAttribute("aria-pressed", String(switches[key]));
+      playSwitchSound(switches[key]);
+    });
   });
 
   // Responsive resizing
