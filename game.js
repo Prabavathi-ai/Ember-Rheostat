@@ -1,10 +1,10 @@
 (() => {
   const LEVELS = [
-    { id: 1, name: "I. Kindling", meta: "Beginner • 2 rheostat nodes • 2 belts • No hazards", spawnRate: 1.5, maxSparks: 5, life: 9, hazards: false, nodeCount: 2 },
-    { id: 2, name: "II. Bellows", meta: "Steady draft • 6 max sparks • Hazards on", spawnRate: 1.25, maxSparks: 6, life: 7.5, hazards: true, nodeCount: 0 },
-    { id: 3, name: "III. Temper", meta: "Hot steel • 7 max sparks • Hazards on", spawnRate: 1.0, maxSparks: 7, life: 6.2, hazards: true, nodeCount: 0 },
-    { id: 4, name: "IV. Quench", meta: "Rapid cooling • 8 max sparks • Hazards on", spawnRate: 0.8, maxSparks: 8, life: 5.0, hazards: true, nodeCount: 0 },
-    { id: 5, name: "V. Masterwork", meta: "White heat • 9 max sparks • Hazards on", spawnRate: 0.65, maxSparks: 9, life: 4.2, hazards: true, nodeCount: 0 },
+    { id: 1, name: "I. Kindling", meta: "Beginner • 2 rheostat nodes • 2 belts • No hazards", spawnRate: 1.5, maxSparks: 5, life: 9, hazards: false, nodeCount: 2, beltCount: 2, beltMult: 1.0 },
+    { id: 2, name: "II. Bellows", meta: "3 belts • Faster materials • Collision challenges", spawnRate: 1.25, maxSparks: 6, life: 7.5, hazards: true, nodeCount: 0, beltCount: 3, beltMult: 1.25 },
+    { id: 3, name: "III. Temper", meta: "3 belts • Hot steel • Faster hazards", spawnRate: 1.0, maxSparks: 7, life: 6.2, hazards: true, nodeCount: 0, beltCount: 3, beltMult: 1.45 },
+    { id: 4, name: "IV. Quench", meta: "3 belts • Rapid flow • Heavy traffic", spawnRate: 0.8, maxSparks: 8, life: 5.0, hazards: true, nodeCount: 0, beltCount: 3, beltMult: 1.7 },
+    { id: 5, name: "V. Masterwork", meta: "3 belts • White heat • Max speed", spawnRate: 0.65, maxSparks: 9, life: 4.2, hazards: true, nodeCount: 0, beltCount: 3, beltMult: 1.95 },
   ];
 
   const DEFAULT_SETTINGS = {
@@ -105,6 +105,7 @@
   let steamPuffs = [];
   let conveyorOffset = 0;
   let upperConveyorOffset = 0;
+  let midConveyorOffset = 0;
   let hazardTimer = 2.0;
   let shakeTime = 0;
   let shakeIntensity = 0;
@@ -450,11 +451,13 @@
   function updateAmbient(dt) {
     const speedFactor = settings.reducedMotion ? 0.35 : 1;
     glowPhase += dt * (switches.bellows ? 1.85 : 1.1) * speedFactor;
+    const levelBeltMult = mode === "playing" ? selectedLevel.beltMult : 1;
     const beltDelta = switches.belts
-      ? 72 * dt * speedFactor * settings.beltSpeed * getResistanceBeltMultiplier()
+      ? 72 * dt * speedFactor * settings.beltSpeed * getResistanceBeltMultiplier() * levelBeltMult
       : 0;
     conveyorOffset = (conveyorOffset + beltDelta) % 40;
     upperConveyorOffset = (upperConveyorOffset - beltDelta * 0.72 + 4000) % 40;
+    midConveyorOffset = (midConveyorOffset + beltDelta * 1.18) % 40;
 
     for (let i = 0; i < ambientEmbers.length; i++) {
       const e = ambientEmbers[i];
@@ -676,6 +679,25 @@
         }
 
         hazards.splice(i, 1);
+      }
+    }
+
+    // Basic collision challenge: fast moving materials on foreground belt nudge/damage on Levels 2+
+    if (selectedLevel.hazards && switches.belts) {
+      const beltConfigs = [
+        { y: height * 0.85, offset: conveyorOffset },
+        { y: height * 0.61, offset: midConveyorOffset },
+      ];
+      const spacing = 175;
+      for (const belt of beltConfigs) {
+        if (Math.abs(player.y + 10 - belt.y) > 26) continue;
+        const shift = ((belt.offset * 1.45) % spacing + spacing) % spacing;
+        for (let x = -spacing + shift; x < width + spacing; x += spacing) {
+          if (Math.abs(player.x - x) < player.radius + 16) {
+            applyDamage(x, belt.y - 6);
+            break;
+          }
+        }
       }
     }
 
@@ -1274,6 +1296,9 @@
     drawFurnace(width * 0.78, floorY, scale, 4.2);
     drawMirrorPanels();
     drawSteam();
+    if (mode === "playing" && selectedLevel.beltCount >= 3) {
+      drawConveyor(height * 0.61, 18, midConveyorOffset, 1, ["ingot", "ore", "plate"]);
+    }
     drawConveyor(height * 0.73, 18, upperConveyorOffset, -1, ["ore", "coil"]);
     drawConveyor(height * 0.85, 22, conveyorOffset, 1, ["ingot", "plate"]);
     drawHearthGlow();
