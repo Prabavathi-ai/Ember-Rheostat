@@ -695,6 +695,18 @@ body {
   box-shadow: 0 0 22px rgba(255, 106, 43, 0.34), inset 0 1px 0 rgba(255, 232, 185, 0.22);
 }
 
+.level-card.locked {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(0.75);
+}
+
+.level-card.locked:hover {
+  transform: none;
+  border-color: rgba(201, 151, 76, 0.24);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
 /* Global Keyboard Focus Polish */
 button:focus-visible,
 input[type="range"]:focus-visible,

@@ -75,6 +75,7 @@
   let elapsedTime = 0;
   let resistance = 50;
   let selectedLevel = LEVELS[0];
+  let unlockedLevel = loadUnlockedLevel();
   let settings = loadSettings();
   let lastTime = 0;
   let spawnTimer = 0;
@@ -277,6 +278,23 @@
     }
   }
 
+  function loadUnlockedLevel() {
+    try {
+      const val = parseInt(localStorage.getItem("ember-rheostat-unlocked") || "1", 10);
+      return Number.isFinite(val) ? Math.max(1, Math.min(LEVELS.length, val)) : 1;
+    } catch {
+      return 1;
+    }
+  }
+
+  function saveUnlockedLevel() {
+    try {
+      localStorage.setItem("ember-rheostat-unlocked", String(unlockedLevel));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   function loadSettings() {
     try {
       const saved = JSON.parse(localStorage.getItem("ember-rheostat-settings") || "{}");
@@ -305,15 +323,23 @@
   function renderLevelCards() {
     levelGrid.innerHTML = "";
     for (const lvl of LEVELS) {
+      const locked = lvl.id > unlockedLevel;
       const card = document.createElement("button");
       card.type = "button";
-      card.className = "level-card" + (lvl.id === selectedLevel.id ? " selected" : "");
-      card.innerHTML = `<span class="lvl-name">${lvl.name}</span><span class="lvl-meta">${lvl.meta}</span>`;
-      card.addEventListener("click", () => {
-        selectedLevel = lvl;
-        selectedLevelLabel.textContent = lvl.name;
-        renderLevelCards();
-      });
+      card.disabled = locked;
+      card.className =
+        "level-card" +
+        (lvl.id === selectedLevel.id ? " selected" : "") +
+        (locked ? " locked" : "");
+      const metaText = locked ? "Locked • Complete previous trial" : lvl.meta;
+      card.innerHTML = `<span class="lvl-name">${locked ? "🔒 " : ""}${lvl.name}</span><span class="lvl-meta">${metaText}</span>`;
+      if (!locked) {
+        card.addEventListener("click", () => {
+          selectedLevel = lvl;
+          selectedLevelLabel.textContent = lvl.name;
+          renderLevelCards();
+        });
+      }
       levelGrid.appendChild(card);
     }
     selectedLevelLabel.textContent = selectedLevel.name;
@@ -526,6 +552,11 @@
   function triggerVictory() {
     victory = true;
     paused = true;
+    if (selectedLevel.id >= unlockedLevel && unlockedLevel < LEVELS.length) {
+      unlockedLevel = selectedLevel.id + 1;
+      saveUnlockedLevel();
+      renderLevelCards();
+    }
     playVictorySound();
     burstParticles(player.x, player.y, "#ffe59a", 30);
     shockwaves.push({ x: player.x, y: player.y, r: 10, maxR: 120, life: 0.6, maxLife: 0.6, color: "#ffd369" });
