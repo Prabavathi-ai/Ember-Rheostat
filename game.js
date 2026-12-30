@@ -74,6 +74,8 @@
   let sparks = [];
   let particles = [];
   let ambientEmbers = [];
+  let steamPuffs = [];
+  let conveyorOffset = 0;
 
   function loadSettings() {
     try {
@@ -157,12 +159,25 @@
     };
   }
 
+  function createSteamPuff(x, y) {
+    return {
+      x: x + (Math.random() - 0.5) * 8,
+      y,
+      vx: (Math.random() - 0.5) * 18,
+      vy: -(24 + Math.random() * 28),
+      radius: 6 + Math.random() * 8,
+      life: 0,
+      maxLife: 1.8 + Math.random() * 1.4,
+    };
+  }
+
   function initAmbientEmbers() {
     ambientEmbers = [];
-    const count = settings.reducedMotion ? 22 : 58;
+    const count = settings.reducedMotion ? 22 : 64;
     for (let i = 0; i < count; i++) {
       ambientEmbers.push(createAmbientEmber(true));
     }
+    steamPuffs = [];
   }
 
   function resizeCanvas() {
@@ -251,6 +266,7 @@
   function updateAmbient(dt) {
     const speedFactor = settings.reducedMotion ? 0.35 : 1;
     glowPhase += dt * 1.4 * speedFactor;
+    conveyorOffset = (conveyorOffset + 62 * dt * speedFactor) % 40;
 
     for (let i = 0; i < ambientEmbers.length; i++) {
       const e = ambientEmbers[i];
@@ -260,6 +276,20 @@
       if (e.y < -18 || e.x < -30 || e.x > width + 30) {
         ambientEmbers[i] = createAmbientEmber(false);
       }
+    }
+
+    // Spawn occasional steam puffs from overhead pipe valves
+    if (Math.random() < dt * (settings.reducedMotion ? 1.2 : 3.2)) {
+      const valveX = Math.random() < 0.5 ? width * 0.24 : width * 0.76;
+      steamPuffs.push(createSteamPuff(valveX, height * 0.2));
+    }
+    for (let i = steamPuffs.length - 1; i >= 0; i--) {
+      const s = steamPuffs[i];
+      s.life += dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.radius += dt * 10;
+      if (s.life >= s.maxLife) steamPuffs.splice(i, 1);
     }
   }
 
@@ -340,9 +370,285 @@
     ctx.stroke();
   }
 
+  function drawFactoryHall() {
+    const floorY = height * 0.72;
+
+    // Back wall gradient
+    const wallGrad = ctx.createLinearGradient(0, 0, 0, floorY);
+    wallGrad.addColorStop(0, "#120f12");
+    wallGrad.addColorStop(0.55, "#191316");
+    wallGrad.addColorStop(1, "#221614");
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(0, 0, width, floorY);
+
+    // Subtle arched steel bays along the back wall
+    const archCount = Math.max(2, Math.round(width / 280));
+    const bayW = width / archCount;
+    ctx.strokeStyle = "rgba(255, 200, 140, 0.05)";
+    ctx.lineWidth = 2;
+    for (let i = 0; i < archCount; i++) {
+      const cx = i * bayW + bayW * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(i * bayW + 16, floorY);
+      ctx.lineTo(i * bayW + 16, height * 0.24);
+      ctx.arc(cx, height * 0.24, Math.max(10, bayW * 0.5 - 16), Math.PI, 0, false);
+      ctx.lineTo((i + 1) * bayW - 16, floorY);
+      ctx.stroke();
+    }
+
+    // Iron floor
+    const floorGrad = ctx.createLinearGradient(0, floorY, 0, height);
+    floorGrad.addColorStop(0, "#1d1514");
+    floorGrad.addColorStop(0.35, "#130f11");
+    floorGrad.addColorStop(1, "#09080a");
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(0, floorY, width, height - floorY);
+
+    // Floor horizon trim
+    ctx.fillStyle = "#2f2422";
+    ctx.fillRect(0, floorY - 2, width, 4);
+  }
+
+  function drawPipes() {
+    const topY = height * 0.14;
+    const midY = height * 0.22;
+
+    // Horizontal overhead main pipes
+    const drawPipeH = (y, h, base, highlight) => {
+      const g = ctx.createLinearGradient(0, y, 0, y + h);
+      g.addColorStop(0, "#1a1514");
+      g.addColorStop(0.35, highlight);
+      g.addColorStop(0.65, base);
+      g.addColorStop(1, "#120e0e");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, y, width, h);
+
+      // Flanges & rivets
+      for (let x = 80; x < width; x += 160) {
+        ctx.fillStyle = "#3c2e28";
+        ctx.fillRect(x - 4, y - 3, 8, h + 6);
+        ctx.fillStyle = "#c9974c";
+        ctx.fillRect(x - 2, y + 2, 4, 2);
+        ctx.fillRect(x - 2, y + h - 4, 4, 2);
+      }
+    };
+
+    drawPipeH(topY, 16, "#5a3928", "#9c623d");
+    drawPipeH(midY, 10, "#3b3538", "#6d6166");
+
+    // Vertical drop pipes on left and right
+    const drops = [width * 0.24, width * 0.76];
+    for (const dx of drops) {
+      const g = ctx.createLinearGradient(dx - 8, 0, dx + 8, 0);
+      g.addColorStop(0, "#181312");
+      g.addColorStop(0.4, "#8a5638");
+      g.addColorStop(1, "#1a1312");
+      ctx.fillStyle = g;
+      ctx.fillRect(dx - 7, 0, 14, height * 0.72);
+
+      // Brass valve wheel
+      ctx.strokeStyle = "#c9974c";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(dx, height * 0.2, 11, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(dx - 11, height * 0.2);
+      ctx.lineTo(dx + 11, height * 0.2);
+      ctx.moveTo(dx, height * 0.2 - 11);
+      ctx.lineTo(dx, height * 0.2 + 11);
+      ctx.stroke();
+    }
+  }
+
+  function drawFurnace(cx, floorY, scale = 1, phaseOffset = 0) {
+    const fw = 128 * scale;
+    const fh = 152 * scale;
+    const left = cx - fw / 2;
+    const top = floorY - fh;
+    const flicker = 0.9 + Math.sin(glowPhase * 3.1 + phaseOffset) * 0.1;
+
+    // Chimney flue
+    ctx.fillStyle = "#1f191a";
+    ctx.fillRect(cx - 24 * scale, 0, 48 * scale, top + 8);
+    ctx.fillStyle = "#332624";
+    ctx.fillRect(cx - 28 * scale, top - 10 * scale, 56 * scale, 10 * scale);
+
+    // Outer cast-iron furnace body
+    const bodyGrad = ctx.createLinearGradient(left, top, left + fw, top);
+    bodyGrad.addColorStop(0, "#1b1414");
+    bodyGrad.addColorStop(0.5, "#312422");
+    bodyGrad.addColorStop(1, "#181213");
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.moveTo(left, floorY);
+    ctx.lineTo(left, top + 34 * scale);
+    ctx.quadraticCurveTo(cx, top - 12 * scale, left + fw, top + 34 * scale);
+    ctx.lineTo(left + fw, floorY);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = "#4d3830";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Riveted band
+    ctx.fillStyle = "#3e2c26";
+    ctx.fillRect(left - 3, top + 46 * scale, fw + 6, 8 * scale);
+
+    // Arched glowing furnace mouth
+    const mouthW = fw * 0.56;
+    const mouthH = fh * 0.5;
+    const mouthX = cx - mouthW / 2;
+    const mouthY = floorY - mouthH;
+
+    // Ambient radial glow onto wall & floor
+    const glowR = fw * 1.45 * flicker;
+    const glowAlpha = clamp(0.32 * settings.glow * flicker, 0.1, 0.55);
+    const halo = ctx.createRadialGradient(cx, floorY - mouthH * 0.35, 6, cx, floorY - mouthH * 0.2, glowR);
+    halo.addColorStop(0, `rgba(255, 165, 60, ${glowAlpha})`);
+    halo.addColorStop(0.45, `rgba(255, 84, 24, ${glowAlpha * 0.5})`);
+    halo.addColorStop(1, "rgba(255, 60, 10, 0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, floorY - mouthH * 0.2, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dark recessed mouth
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(mouthX, floorY);
+    ctx.lineTo(mouthX, mouthY + mouthW * 0.5);
+    ctx.arc(cx, mouthY + mouthW * 0.5, mouthW * 0.5, Math.PI, 0, false);
+    ctx.lineTo(mouthX + mouthW, floorY);
+    ctx.closePath();
+    ctx.clip();
+
+    const fireBg = ctx.createLinearGradient(0, mouthY, 0, floorY);
+    fireBg.addColorStop(0, "#4a1209");
+    fireBg.addColorStop(0.55, "#d64514");
+    fireBg.addColorStop(1, "#ffca62");
+    ctx.fillStyle = fireBg;
+    ctx.fillRect(mouthX, mouthY, mouthW, mouthH);
+
+    // Animated flame tongues
+    const t = glowPhase * 4.2 + phaseOffset;
+    const drawFlame = (dx, hScale, color) => {
+      const fx = cx + dx * mouthW * 0.36;
+      const sway = Math.sin(t + dx * 2.3) * 6 * scale;
+      const fh2 = mouthH * hScale * (0.85 + Math.sin(t * 1.4 + dx) * 0.12);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(fx - 18 * scale, floorY + 2);
+      ctx.quadraticCurveTo(fx - 10 * scale + sway * 0.4, floorY - fh2 * 0.6, fx + sway, floorY - fh2);
+      ctx.quadraticCurveTo(fx + 10 * scale + sway * 0.4, floorY - fh2 * 0.6, fx + 18 * scale, floorY + 2);
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    drawFlame(-0.7, 0.72, "rgba(255, 92, 24, 0.85)");
+    drawFlame(0.65, 0.68, "rgba(255, 98, 28, 0.85)");
+    drawFlame(-0.2, 0.9, "rgba(255, 168, 52, 0.9)");
+    drawFlame(0.22, 0.82, "rgba(255, 182, 68, 0.88)");
+    drawFlame(0, 0.62, "rgba(255, 240, 178, 0.92)");
+
+    ctx.restore();
+
+    // Mouth iron rim
+    ctx.strokeStyle = "#5c4338";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(mouthX, floorY);
+    ctx.lineTo(mouthX, mouthY + mouthW * 0.5);
+    ctx.arc(cx, mouthY + mouthW * 0.5, mouthW * 0.5, Math.PI, 0, false);
+    ctx.lineTo(mouthX + mouthW, floorY);
+    ctx.stroke();
+  }
+
+  function drawConveyor(y, beltH = 22) {
+    // Support legs
+    ctx.fillStyle = "#181314";
+    for (let x = 90; x < width; x += 220) {
+      ctx.fillRect(x - 6, y + beltH, 12, height - (y + beltH));
+    }
+
+    // Steel belt frame
+    ctx.fillStyle = "#2b2324";
+    ctx.fillRect(0, y, width, beltH);
+    ctx.fillStyle = "#483a39";
+    ctx.fillRect(0, y, width, 3);
+    ctx.fillStyle = "#120e0f";
+    ctx.fillRect(0, y + beltH - 3, width, 3);
+
+    // Moving belt treads
+    ctx.fillStyle = "#171213";
+    for (let x = -40 + conveyorOffset; x < width + 40; x += 40) {
+      ctx.fillRect(x, y + 4, 16, beltH - 8);
+    }
+
+    // Rotating rollers inside conveyor
+    const angle = conveyorOffset * 0.16;
+    for (let x = 50; x < width; x += 110) {
+      const cy = y + beltH / 2;
+      const r = beltH * 0.36;
+      ctx.fillStyle = "#3f3332";
+      ctx.beginPath();
+      ctx.arc(x, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#8a6d56";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x - Math.cos(angle) * r, cy - Math.sin(angle) * r);
+      ctx.lineTo(x + Math.cos(angle) * r, cy + Math.sin(angle) * r);
+      ctx.stroke();
+    }
+
+    // Glowing hot iron ingots riding along the belt
+    const spacing = 190;
+    const shift = (conveyorOffset * 1.45) % spacing;
+    for (let x = -spacing + shift; x < width + spacing; x += spacing) {
+      const heat = 1 - clamp(x / Math.max(1, width), 0, 1) * 0.45;
+      const iw = 38;
+      const ih = 12;
+      const iy = y - ih + 1;
+
+      const glow = ctx.createRadialGradient(x, iy + ih * 0.5, 2, x, iy + ih * 0.5, 34);
+      glow.addColorStop(0, `rgba(255, 140, 42, ${0.42 * heat * settings.glow})`);
+      glow.addColorStop(1, "rgba(255, 80, 16, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(x, iy + ih * 0.5, 34, 0, Math.PI * 2);
+      ctx.fill();
+
+      const ig = ctx.createLinearGradient(x - iw / 2, iy, x - iw / 2, iy + ih);
+      ig.addColorStop(0, heat > 0.72 ? "#ffe59a" : "#ff9d42");
+      ig.addColorStop(0.55, "#ff5b1f");
+      ig.addColorStop(1, "#6d1f12");
+      ctx.fillStyle = ig;
+      ctx.beginPath();
+      ctx.moveTo(x - iw * 0.42, iy);
+      ctx.lineTo(x + iw * 0.42, iy);
+      ctx.lineTo(x + iw * 0.5, iy + ih);
+      ctx.lineTo(x - iw * 0.5, iy + ih);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  function drawSteam() {
+    for (const s of steamPuffs) {
+      const t = s.life / s.maxLife;
+      const alpha = (1 - t) * 0.16;
+      ctx.fillStyle = `rgba(235, 215, 200, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   function drawHearthGlow() {
     const pulse = 0.88 + Math.sin(glowPhase) * 0.12;
-    const radius = Math.max(width, height) * 0.58 * pulse;
+    const radius = Math.max(width, height) * 0.56 * pulse;
     const grad = ctx.createRadialGradient(
       width * 0.5,
       height * 1.02,
@@ -351,7 +657,7 @@
       height * 1.02,
       radius
     );
-    const intensity = clamp(0.28 * settings.glow, 0.08, 0.5);
+    const intensity = clamp(0.24 * settings.glow, 0.08, 0.45);
     grad.addColorStop(0, `rgba(255, 132, 48, ${intensity})`);
     grad.addColorStop(0.45, `rgba(180, 58, 18, ${intensity * 0.45})`);
     grad.addColorStop(1, "rgba(11, 10, 12, 0)");
@@ -372,10 +678,20 @@
   }
 
   function render() {
+    const floorY = height * 0.72;
+    const scale = clamp(width / 1100, 0.65, 1.15);
+
     ctx.fillStyle = "#0b0a0c";
     ctx.fillRect(0, 0, width, height);
 
+    drawFactoryHall();
     drawGrid();
+    drawPipes();
+    drawFurnace(width * 0.22, floorY, scale, 0.0);
+    drawFurnace(width * 0.5, floorY, scale * 1.15, 2.1);
+    drawFurnace(width * 0.78, floorY, scale, 4.2);
+    drawSteam();
+    drawConveyor(height * 0.8, 22);
     drawHearthGlow();
     drawAmbientEmbers();
 
