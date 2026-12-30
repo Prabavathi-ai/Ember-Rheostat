@@ -8,13 +8,40 @@
 </head>
 <body>
   <div id="game-shell">
-    <header class="hud hidden" id="hud">
-      <div class="hud-left">
-        <span class="title">EMBER RHEOSTAT</span>
-        <span id="level-badge" class="metric badge">LVL 1</span>
-        <span id="score" class="metric">SCORE 0</span>
+    <header class="hud hidden" id="hud" aria-label="Game status">
+      <div class="hud-group hud-stats">
+        <div class="hud-stat">
+          <span class="hud-label">LEVEL</span>
+          <span id="level-badge" class="hud-value badge">1</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">SCORE</span>
+          <span id="score" class="hud-value accent">0</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">LIVES</span>
+          <span id="lives" class="lives-pips" aria-label="3 lives remaining">
+            <span class="pip"></span>
+            <span class="pip"></span>
+            <span class="pip"></span>
+          </span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">TIME</span>
+          <span id="timer" class="hud-value">00:00</span>
+        </div>
+        <div class="hud-stat hud-resistance">
+          <div class="res-head">
+            <span class="hud-label">RESISTANCE</span>
+            <span id="resistance-value" class="hud-value res-ohm">50 Ω</span>
+          </div>
+          <div class="res-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" id="resistance-bar-wrap">
+            <div id="resistance-fill" class="res-fill" style="width: 50%"></div>
+          </div>
+        </div>
       </div>
-      <div class="hud-right">
+
+      <div class="hud-group hud-actions">
         <span id="size-readout" class="metric muted">0×0</span>
         <button id="btn-menu" type="button" class="btn">Menu</button>
         <button id="toggle-pause" type="button" class="btn">Pause</button>

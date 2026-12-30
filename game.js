@@ -22,6 +22,11 @@
 
   const levelBadgeEl = document.getElementById("level-badge");
   const scoreEl = document.getElementById("score");
+  const livesEl = document.getElementById("lives");
+  const timerEl = document.getElementById("timer");
+  const resistanceValueEl = document.getElementById("resistance-value");
+  const resistanceFillEl = document.getElementById("resistance-fill");
+  const resistanceBarWrapEl = document.getElementById("resistance-bar-wrap");
   const sizeReadoutEl = document.getElementById("size-readout");
   const menuBtn = document.getElementById("btn-menu");
   const pauseBtn = document.getElementById("toggle-pause");
@@ -55,6 +60,10 @@
   let mode = "menu"; // "menu" | "playing"
   let paused = false;
   let score = 0;
+  let lives = 3;
+  const maxLives = 3;
+  let elapsedTime = 0;
+  let resistance = 50;
   let selectedLevel = LEVELS[0];
   let settings = loadSettings();
   let lastTime = 0;
@@ -141,11 +150,34 @@
     showPanel("main");
   }
 
+  function formatTime(seconds) {
+    const total = Math.max(0, Math.floor(seconds));
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
+  function updateHUD() {
+    levelBadgeEl.textContent = `${selectedLevel.id}`;
+    scoreEl.textContent = `${score}`;
+    timerEl.textContent = formatTime(elapsedTime);
+
+    const roundedRes = Math.round(clamp(resistance, 0, 100));
+    resistanceValueEl.textContent = `${roundedRes} Ω`;
+    resistanceFillEl.style.width = `${roundedRes}%`;
+    resistanceBarWrapEl.setAttribute("aria-valuenow", String(roundedRes));
+
+    const pips = livesEl.querySelectorAll(".pip");
+    pips.forEach((pip, idx) => {
+      pip.classList.toggle("lost", idx >= lives);
+    });
+    livesEl.setAttribute("aria-label", `${lives} lives remaining`);
+  }
+
   function startGame() {
     mode = "playing";
     menuLayer.classList.add("hidden");
     hudEl.classList.remove("hidden");
-    levelBadgeEl.textContent = `LVL ${selectedLevel.id}`;
     resetGame();
   }
 
@@ -245,7 +277,9 @@
 
   function resetGame() {
     score = 0;
-    scoreEl.textContent = "SCORE 0";
+    lives = maxLives;
+    elapsedTime = 0;
+    resistance = 50;
     sparks = [];
     particles = [];
     spawnTimer = 0.25;
@@ -259,6 +293,7 @@
     for (let i = 0; i < Math.min(4, selectedLevel.maxSparks); i++) {
       spawnSpark();
     }
+    updateHUD();
     setPaused(false);
   }
 
@@ -305,6 +340,11 @@
   }
 
   function updateGame(dt) {
+    elapsedTime += dt;
+    // Gentle resistance drift toward baseline based on level heat
+    const baselineRes = 35 + selectedLevel.id * 10;
+    resistance += (baselineRes - resistance) * Math.min(1, dt * 0.25);
+
     const maxSpeed = player.baseSpeed * settings.speed;
     let ix = 0;
     let iy = 0;
@@ -384,7 +424,7 @@
 
       if (Math.hypot(player.x - s.x, player.y - s.y) < player.radius + s.radius) {
         score += 10;
-        scoreEl.textContent = `SCORE ${score}`;
+        resistance = clamp(resistance + 6, 0, 100);
         burstParticles(s.x, s.y, "#ffb347", 16);
         sparks.splice(i, 1);
         continue;
@@ -392,6 +432,8 @@
 
       if (s.life <= 0) sparks.splice(i, 1);
     }
+
+    updateHUD();
 
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
