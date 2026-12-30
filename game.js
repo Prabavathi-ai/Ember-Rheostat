@@ -67,8 +67,15 @@
   const player = {
     x: 0,
     y: 0,
-    radius: 16,
-    baseSpeed: 360,
+    vx: 0,
+    vy: 0,
+    radius: 22,
+    baseSpeed: 340,
+    accel: 1850,
+    friction: 11,
+    facing: 1,
+    animTime: 0,
+    speedRatio: 0,
   };
 
   let sparks = [];
@@ -244,6 +251,10 @@
     spawnTimer = 0.25;
     player.x = width / 2;
     player.y = height / 2;
+    player.vx = 0;
+    player.vy = 0;
+    player.facing = 1;
+    player.speedRatio = 0;
 
     for (let i = 0; i < Math.min(4, selectedLevel.maxSparks); i++) {
       spawnSpark();
@@ -294,7 +305,7 @@
   }
 
   function updateGame(dt) {
-    const moveSpeed = player.baseSpeed * settings.speed;
+    const maxSpeed = player.baseSpeed * settings.speed;
     let ix = 0;
     let iy = 0;
     if (keys.has("ArrowLeft") || keys.has("KeyA")) ix -= 1;
@@ -302,23 +313,63 @@
     if (keys.has("ArrowUp") || keys.has("KeyW")) iy -= 1;
     if (keys.has("ArrowDown") || keys.has("KeyS")) iy += 1;
 
-    if (ix !== 0 || iy !== 0) {
-      const len = Math.hypot(ix, iy);
-      player.x += (ix / len) * moveSpeed * dt;
-      player.y += (iy / len) * moveSpeed * dt;
-    } else if (pointer.active) {
+    if (ix === 0 && iy === 0 && pointer.active) {
       const dx = pointer.x - player.x;
       const dy = pointer.y - player.y;
       const dist = Math.hypot(dx, dy);
-      if (dist > 4) {
-        const step = Math.min(dist, moveSpeed * dt);
-        player.x += (dx / dist) * step;
-        player.y += (dy / dist) * step;
+      if (dist > 6) {
+        ix = dx / dist;
+        iy = dy / dist;
       }
     }
 
-    player.x = clamp(player.x, player.radius, width - player.radius);
-    player.y = clamp(player.y, player.radius, height - player.radius);
+    if (ix !== 0 || iy !== 0) {
+      const len = Math.hypot(ix, iy);
+      ix /= len;
+      iy /= len;
+      player.vx += ix * player.accel * dt;
+      player.vy += iy * player.accel * dt;
+
+      if (Math.abs(ix) > 0.08) {
+        player.facing = ix > 0 ? 1 : -1;
+      }
+    } else {
+      const damp = Math.exp(-player.friction * dt);
+      player.vx *= damp;
+      player.vy *= damp;
+      if (Math.hypot(player.vx, player.vy) < 4) {
+        player.vx = 0;
+        player.vy = 0;
+      }
+    }
+
+    // Clamp to max speed
+    const curSpeed = Math.hypot(player.vx, player.vy);
+    if (curSpeed > maxSpeed) {
+      const scale = maxSpeed / curSpeed;
+      player.vx *= scale;
+      player.vy *= scale;
+    }
+
+    player.x = clamp(player.x + player.vx * dt, player.radius, width - player.radius);
+    player.y = clamp(player.y + player.vy * dt, player.radius + 14, height - player.radius);
+
+    player.speedRatio = clamp(Math.hypot(player.vx, player.vy) / Math.max(1, maxSpeed), 0, 1);
+    player.animTime += dt * (2.6 + player.speedRatio * 9.5);
+
+    // Subtle ember dust puff behind boots while running
+    if (player.speedRatio > 0.55 && Math.random() < dt * 14) {
+      particles.push({
+        x: player.x - player.facing * 6 + (Math.random() - 0.5) * 8,
+        y: player.y + 18,
+        vx: -player.vx * 0.1 + (Math.random() - 0.5) * 20,
+        vy: -12 - Math.random() * 18,
+        life: 0.28 + Math.random() * 0.16,
+        maxLife: 0.44,
+        size: 1.8 + Math.random() * 1.8,
+        color: "rgba(255, 168, 82, 0.9)",
+      });
+    }
 
     spawnTimer -= dt;
     if (spawnTimer <= 0 && sparks.length < selectedLevel.maxSparks) {
@@ -727,22 +778,137 @@
     }
     ctx.globalAlpha = 1;
 
-    // Player ember orb
-    const orbHalo = player.radius * (2.1 + 0.45 * settings.glow);
-    const orbGlow = ctx.createRadialGradient(player.x, player.y, 2, player.x, player.y, orbHalo);
-    orbGlow.addColorStop(0, "rgba(255, 245, 225, 1)");
-    orbGlow.addColorStop(0.4, "rgba(255, 116, 48, 0.85)");
-    orbGlow.addColorStop(1, "rgba(255, 106, 43, 0)");
+    drawPlayer();
+  }
 
-    ctx.fillStyle = orbGlow;
+  function drawPlayer() {
+    const moving = player.speedRatio;
+    const stride = Math.sin(player.animTime) * 7.5 * moving;
+    const bob = Math.abs(Math.cos(player.animTime)) * -3.5 * moving + Math.sin(player.animTime) * 1.1 * (1 - moving);
+    const armSwing = Math.sin(player.animTime) * 0.35 * moving;
+    const tilt = clamp(player.vx / 340, -1, 1) * 0.08;
+
+    ctx.save();
+    ctx.translate(player.x, player.y);
+
+    // Ground shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
     ctx.beginPath();
-    ctx.arc(player.x, player.y, orbHalo, 0, Math.PI * 2);
+    ctx.ellipse(0, 22, 16 - moving * 1.5, 5.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#fff2e0";
+    // Soft forge rim glow around character
+    const aura = ctx.createRadialGradient(0, 0, 6, 0, 0, 38);
+    aura.addColorStop(0, `rgba(255, 132, 48, ${0.18 * settings.glow})`);
+    aura.addColorStop(1, "rgba(255, 100, 30, 0)");
+    ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.arc(player.x, player.y, player.radius * 0.55, 0, Math.PI * 2);
+    ctx.arc(0, 0, 38, 0, Math.PI * 2);
     ctx.fill();
+
+    // Flip horizontally based on facing direction + subtle lean
+    ctx.scale(player.facing, 1);
+    ctx.rotate(tilt * player.facing);
+    ctx.translate(0, bob);
+
+    // Back leg
+    ctx.fillStyle = "#261f22";
+    ctx.beginPath();
+    ctx.roundRect(-8 - stride * 0.5, 7, 7, 13, 2);
+    ctx.fill();
+    ctx.fillStyle = "#161113";
+    ctx.fillRect(-9 - stride * 0.5, 17, 9, 4);
+
+    // Front leg
+    ctx.fillStyle = "#342a2e";
+    ctx.beginPath();
+    ctx.roundRect(1 + stride * 0.5, 7, 7, 13, 2);
+    ctx.fill();
+    ctx.fillStyle = "#1a1416";
+    ctx.fillRect(1 + stride * 0.5, 17, 9, 4);
+
+    // Torso / dark forge tunic
+    ctx.fillStyle = "#3e2b27";
+    ctx.beginPath();
+    ctx.roundRect(-11, -10, 22, 20, 5);
+    ctx.fill();
+
+    // Heavy leather blacksmith apron
+    ctx.fillStyle = "#7a4424";
+    ctx.beginPath();
+    ctx.moveTo(-8, -8);
+    ctx.lineTo(8, -8);
+    ctx.lineTo(10, 12);
+    ctx.lineTo(-10, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#4d2a16";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Brass belt buckle
+    ctx.fillStyle = "#2d1a10";
+    ctx.fillRect(-11, 2, 22, 4);
+    ctx.fillStyle = "#d9a752";
+    ctx.fillRect(-2, 1.5, 5, 5);
+
+    // Head
+    ctx.fillStyle = "#d9a47c";
+    ctx.beginPath();
+    ctx.arc(0, -17, 9, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Beard
+    ctx.fillStyle = "#3a2318";
+    ctx.beginPath();
+    ctx.arc(1, -14, 7.5, 0.15, Math.PI - 0.15);
+    ctx.fill();
+
+    // Forged bandana / brow band & goggles
+    ctx.fillStyle = "#5c2b1e";
+    ctx.fillRect(-9, -24, 18, 5);
+    ctx.fillStyle = "#c9974c";
+    ctx.beginPath();
+    ctx.arc(-2, -21, 3.2, 0, Math.PI * 2);
+    ctx.arc(5, -21, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffb84d";
+    ctx.beginPath();
+    ctx.arc(-2, -21, 1.6, 0, Math.PI * 2);
+    ctx.arc(5, -21, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Front arm & forging hammer
+    ctx.save();
+    ctx.translate(6, -5);
+    ctx.rotate(armSwing - 0.2);
+
+    // Forearm
+    ctx.fillStyle = "#c9926b";
+    ctx.beginPath();
+    ctx.roundRect(-2, 0, 6, 13, 2);
+    ctx.fill();
+
+    // Hammer handle
+    ctx.strokeStyle = "#8a5632";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(2, 11);
+    ctx.lineTo(14, -4);
+    ctx.stroke();
+
+    // Iron hammer head
+    ctx.save();
+    ctx.translate(15, -5);
+    ctx.rotate(-0.85);
+    ctx.fillStyle = "#6e737d";
+    ctx.fillRect(-5, -4, 10, 8);
+    ctx.fillStyle = "#9da3ae";
+    ctx.fillRect(-5, -4, 10, 2);
+    ctx.restore();
+
+    ctx.restore();
+    ctx.restore();
   }
 
   function loop(now) {
