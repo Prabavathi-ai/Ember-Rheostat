@@ -98,6 +98,7 @@
 
   let sparks = [];
   let hazards = [];
+  let smokeClouds = [];
   let shockwaves = [];
   let rheostatNodes = [];
   let particles = [];
@@ -107,6 +108,9 @@
   let upperConveyorOffset = 0;
   let midConveyorOffset = 0;
   let hazardTimer = 2.0;
+  let draftTimer = 5.5;
+  let activeDraft = null; // { dir: 1|-1, warn: number, life: number, y: number, bandH: number }
+  let smokeTimer = 4.0;
   let shakeTime = 0;
   let shakeIntensity = 0;
   let invulnTimer = 0;
@@ -407,8 +411,12 @@
     shakeIntensity = 0;
     sparks = [];
     hazards = [];
+    smokeClouds = [];
     shockwaves = [];
     particles = [];
+    activeDraft = null;
+    draftTimer = Math.max(4.0, 6.5 - selectedLevel.id * 0.4);
+    smokeTimer = Math.max(3.0, 5.2 - selectedLevel.id * 0.35);
     rheostatNodes = [];
     if (selectedLevel.nodeCount > 0) {
       rheostatNodes = [
@@ -618,6 +626,75 @@
       if (hazardTimer <= 0 && hazards.length < 2 + Math.floor(selectedLevel.id / 2)) {
         spawnHazard();
         hazardTimer = Math.max(0.95, 2.5 - selectedLevel.id * 0.28) * (0.85 + Math.random() * 0.35);
+      }
+
+      // Charcoal draft gusts sweeping across a horizontal band
+      if (!activeDraft) {
+        draftTimer -= dt;
+        if (draftTimer <= 0) {
+          const dir = Math.random() < 0.5 ? 1 : -1;
+          activeDraft = {
+            dir,
+            warn: 1.15,
+            life: 2.6 + selectedLevel.id * 0.25,
+            y: clamp(height * 0.34 + Math.random() * height * 0.32, 90, height - 110),
+            bandH: 92,
+          };
+        }
+      } else if (activeDraft.warn > 0) {
+        activeDraft.warn -= dt;
+      } else {
+        activeDraft.life -= dt;
+        const pushForce = (switches.vent ? 120 : 230) * activeDraft.dir;
+        if (Math.abs(player.y - activeDraft.y) < activeDraft.bandH * 0.5 + player.radius * 0.5) {
+          player.vx += pushForce * dt;
+        }
+        // Dark ash & charcoal streaks
+        if (Math.random() < dt * 28) {
+          particles.push({
+            x: activeDraft.dir === 1 ? -10 : width + 10,
+            y: activeDraft.y + (Math.random() - 0.5) * activeDraft.bandH,
+            vx: activeDraft.dir * (360 + Math.random() * 180),
+            vy: (Math.random() - 0.5) * 35,
+            life: 0.9,
+            maxLife: 0.9,
+            size: 2.5 + Math.random() * 2.5,
+            color: Math.random() < 0.35 ? "#ff7a33" : "#40373a",
+          });
+        }
+        if (activeDraft.life <= 0) {
+          activeDraft = null;
+          draftTimer = Math.max(4.5, 8.0 - selectedLevel.id * 0.65);
+        }
+      }
+
+      // Drifting dense smoke hazards (VENT switch disperses them faster!)
+      smokeTimer -= dt;
+      if (smokeTimer <= 0 && smokeClouds.length < 2 + Math.floor(selectedLevel.id / 2)) {
+        smokeClouds.push({
+          x: Math.random() < 0.5 ? -30 : width + 30,
+          y: clamp(height * 0.28 + Math.random() * height * 0.45, 70, height - 70),
+          vx: (Math.random() < 0.5 ? 1 : -1) * (48 + selectedLevel.id * 12),
+          radius: 34 + Math.random() * 14,
+          life: 7.5,
+          maxLife: 7.5,
+        });
+        smokeTimer = Math.max(3.2, 6.2 - selectedLevel.id * 0.5);
+      }
+
+      for (let i = smokeClouds.length - 1; i >= 0; i--) {
+        const s = smokeClouds[i];
+        s.x += s.vx * dt;
+        s.life -= dt * (switches.vent ? 2.4 : 1);
+        if (s.x < -80 || s.x > width + 80) s.vx *= -1;
+
+        if (Math.hypot(player.x - s.x, player.y - s.y) < player.radius + s.radius * 0.72) {
+          player.vx *= 0.92;
+          player.vy *= 0.92;
+          applyDamage(s.x, s.y);
+        }
+
+        if (s.life <= 0) smokeClouds.splice(i, 1);
       }
     }
 
@@ -1213,6 +1290,55 @@
     }
   }
 
+  function drawCharcoalDraft() {
+    if (!activeDraft) return;
+    const { dir, warn, y, bandH } = activeDraft;
+    ctx.save();
+    if (warn > 0) {
+      const pulse = 0.5 + Math.sin(glowPhase * 12) * 0.4;
+      ctx.fillStyle = `rgba(60, 42, 38, ${0.18 + pulse * 0.14})`;
+      ctx.fillRect(0, y - bandH * 0.5, width, bandH);
+      ctx.strokeStyle = `rgba(255, 130, 50, ${0.35 + pulse * 0.45})`;
+      ctx.setLineDash([8, 6]);
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(0, y - bandH * 0.5, width, bandH);
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = `rgba(255, 200, 120, ${0.65 + pulse * 0.35})`;
+      ctx.font = "bold 16px system-ui, sans-serif";
+      ctx.textAlign = dir === 1 ? "left" : "right";
+      ctx.fillText(dir === 1 ? ">>> DRAFT >>>" : "<<< DRAFT <<<", dir === 1 ? 18 : width - 18, y + 6);
+    } else {
+      const g = ctx.createLinearGradient(0, y - bandH * 0.5, 0, y + bandH * 0.5);
+      g.addColorStop(0, "rgba(32, 24, 26, 0)");
+      g.addColorStop(0.5, "rgba(32, 24, 26, 0.42)");
+      g.addColorStop(1, "rgba(32, 24, 26, 0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, y - bandH * 0.5, width, bandH);
+    }
+    ctx.restore();
+  }
+
+  function drawSmokeHazards() {
+    for (const s of smokeClouds) {
+      const alpha = clamp(s.life / s.maxLife, 0, 1) * (switches.vent ? 0.45 : 0.78);
+      const grad = ctx.createRadialGradient(s.x, s.y, 6, s.x, s.y, s.radius);
+      grad.addColorStop(0, `rgba(24, 20, 22, ${alpha})`);
+      grad.addColorStop(0.55, `rgba(52, 42, 44, ${alpha * 0.72})`);
+      grad.addColorStop(1, "rgba(32, 24, 26, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(255, 110, 48, ${alpha * 0.25})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius * 0.72, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
   function drawHazards() {
     for (const h of hazards) {
       const progress = clamp(h.warnElapsed / h.warnTime, 0, 1);
@@ -1310,6 +1436,8 @@
     }
 
     drawRheostatNodes();
+    drawCharcoalDraft();
+    drawSmokeHazards();
     drawHazards();
     drawShockwaves();
 
