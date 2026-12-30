@@ -251,6 +251,17 @@ body {
   touch-action: none;
 }
 
+#canvas-wrap::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(255, 160, 70, 0.06) 0%, transparent 55%),
+    radial-gradient(circle at 50% 50%, transparent 48%, rgba(6, 4, 6, 0.52) 100%);
+}
+
 #canvas-wrap.hit-flash::after {
   content: "";
   position: absolute;
