@@ -10,6 +10,7 @@
   const DEFAULT_SETTINGS = {
     glow: 1,
     speed: 1,
+    beltSpeed: 1,
     grid: true,
     reducedMotion: false,
   };
@@ -44,6 +45,7 @@
 
   const setGlowInput = document.getElementById("set-glow");
   const setSpeedInput = document.getElementById("set-speed");
+  const setBeltSpeedInput = document.getElementById("set-belt-speed");
   const setGridInput = document.getElementById("set-grid");
   const setReducedInput = document.getElementById("set-reduced");
 
@@ -92,6 +94,7 @@
   let ambientEmbers = [];
   let steamPuffs = [];
   let conveyorOffset = 0;
+  let upperConveyorOffset = 0;
 
   function loadSettings() {
     try {
@@ -113,6 +116,7 @@
   function syncSettingsUI() {
     setGlowInput.value = String(settings.glow);
     setSpeedInput.value = String(settings.speed);
+    setBeltSpeedInput.value = String(settings.beltSpeed);
     setGridInput.checked = Boolean(settings.grid);
     setReducedInput.checked = Boolean(settings.reducedMotion);
   }
@@ -312,7 +316,9 @@
   function updateAmbient(dt) {
     const speedFactor = settings.reducedMotion ? 0.35 : 1;
     glowPhase += dt * 1.4 * speedFactor;
-    conveyorOffset = (conveyorOffset + 62 * dt * speedFactor) % 40;
+    const beltDelta = 72 * dt * speedFactor * settings.beltSpeed;
+    conveyorOffset = (conveyorOffset + beltDelta) % 40;
+    upperConveyorOffset = (upperConveyorOffset - beltDelta * 0.72 + 4000) % 40;
 
     for (let i = 0; i < ambientEmbers.length; i++) {
       const e = ambientEmbers[i];
@@ -658,7 +664,87 @@
     ctx.stroke();
   }
 
-  function drawConveyor(y, beltH = 22) {
+  function drawMaterial(kind, x, y, widthRatio) {
+    if (kind === "ore") {
+      // Raw iron ore chunk
+      ctx.fillStyle = "#4b464a";
+      ctx.beginPath();
+      ctx.moveTo(x - 13, y);
+      ctx.lineTo(x - 9, y - 11);
+      ctx.lineTo(x + 2, y - 14);
+      ctx.lineTo(x + 12, y - 8);
+      ctx.lineTo(x + 14, y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#7a7076";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      // Subtle iron vein glint
+      ctx.fillStyle = "#c9974c";
+      ctx.fillRect(x - 3, y - 8, 5, 2.5);
+      return;
+    }
+
+    if (kind === "coil") {
+      // Copper coil spool
+      ctx.fillStyle = "#9c5933";
+      ctx.beginPath();
+      ctx.roundRect(x - 12, y - 12, 24, 12, 4);
+      ctx.fill();
+      ctx.strokeStyle = "#d99259";
+      ctx.lineWidth = 1.5;
+      for (let i = -8; i <= 8; i += 4) {
+        ctx.beginPath();
+        ctx.moveTo(x + i, y - 11);
+        ctx.lineTo(x + i, y - 1);
+        ctx.stroke();
+      }
+      return;
+    }
+
+    if (kind === "plate") {
+      // Forged steel plate with warm rivets
+      ctx.fillStyle = "#5c626e";
+      ctx.beginPath();
+      ctx.roundRect(x - 17, y - 8, 34, 8, 2);
+      ctx.fill();
+      ctx.fillStyle = "#8a92a1";
+      ctx.fillRect(x - 15, y - 7, 30, 2);
+      ctx.fillStyle = "#ffb347";
+      ctx.fillRect(x - 12, y - 5, 2.5, 2.5);
+      ctx.fillRect(x + 10, y - 5, 2.5, 2.5);
+      return;
+    }
+
+    // Default: glowing hot iron ingot cooling along the belt
+    const heat = 1 - widthRatio * 0.45;
+    const iw = 38;
+    const ih = 12;
+    const iy = y - ih + 1;
+
+    const glow = ctx.createRadialGradient(x, iy + ih * 0.5, 2, x, iy + ih * 0.5, 34);
+    glow.addColorStop(0, `rgba(255, 140, 42, ${0.42 * heat * settings.glow})`);
+    glow.addColorStop(1, "rgba(255, 80, 16, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, iy + ih * 0.5, 34, 0, Math.PI * 2);
+    ctx.fill();
+
+    const ig = ctx.createLinearGradient(x - iw / 2, iy, x - iw / 2, iy + ih);
+    ig.addColorStop(0, heat > 0.72 ? "#ffe59a" : "#ff9d42");
+    ig.addColorStop(0.55, "#ff5b1f");
+    ig.addColorStop(1, "#6d1f12");
+    ctx.fillStyle = ig;
+    ctx.beginPath();
+    ctx.moveTo(x - iw * 0.42, iy);
+    ctx.lineTo(x + iw * 0.42, iy);
+    ctx.lineTo(x + iw * 0.5, iy + ih);
+    ctx.lineTo(x - iw * 0.5, iy + ih);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawConveyor(y, beltH = 22, offset = conveyorOffset, direction = 1, materials = ["ingot", "plate"]) {
     // Support legs
     ctx.fillStyle = "#181314";
     for (let x = 90; x < width; x += 220) {
@@ -675,12 +761,12 @@
 
     // Moving belt treads
     ctx.fillStyle = "#171213";
-    for (let x = -40 + conveyorOffset; x < width + 40; x += 40) {
+    for (let x = -40 + offset; x < width + 40; x += 40) {
       ctx.fillRect(x, y + 4, 16, beltH - 8);
     }
 
     // Rotating rollers inside conveyor
-    const angle = conveyorOffset * 0.16;
+    const angle = offset * 0.16 * direction;
     for (let x = 50; x < width; x += 110) {
       const cy = y + beltH / 2;
       const r = beltH * 0.36;
@@ -696,35 +782,14 @@
       ctx.stroke();
     }
 
-    // Glowing hot iron ingots riding along the belt
-    const spacing = 190;
-    const shift = (conveyorOffset * 1.45) % spacing;
+    // Moving materials spaced evenly across the belt
+    const spacing = 175;
+    const shift = ((offset * 1.45) % spacing + spacing) % spacing;
+    let idx = 0;
     for (let x = -spacing + shift; x < width + spacing; x += spacing) {
-      const heat = 1 - clamp(x / Math.max(1, width), 0, 1) * 0.45;
-      const iw = 38;
-      const ih = 12;
-      const iy = y - ih + 1;
-
-      const glow = ctx.createRadialGradient(x, iy + ih * 0.5, 2, x, iy + ih * 0.5, 34);
-      glow.addColorStop(0, `rgba(255, 140, 42, ${0.42 * heat * settings.glow})`);
-      glow.addColorStop(1, "rgba(255, 80, 16, 0)");
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(x, iy + ih * 0.5, 34, 0, Math.PI * 2);
-      ctx.fill();
-
-      const ig = ctx.createLinearGradient(x - iw / 2, iy, x - iw / 2, iy + ih);
-      ig.addColorStop(0, heat > 0.72 ? "#ffe59a" : "#ff9d42");
-      ig.addColorStop(0.55, "#ff5b1f");
-      ig.addColorStop(1, "#6d1f12");
-      ctx.fillStyle = ig;
-      ctx.beginPath();
-      ctx.moveTo(x - iw * 0.42, iy);
-      ctx.lineTo(x + iw * 0.42, iy);
-      ctx.lineTo(x + iw * 0.5, iy + ih);
-      ctx.lineTo(x - iw * 0.5, iy + ih);
-      ctx.closePath();
-      ctx.fill();
+      const kind = materials[idx % materials.length];
+      drawMaterial(kind, x, y, clamp(x / Math.max(1, width), 0, 1));
+      idx++;
     }
   }
 
@@ -784,7 +849,8 @@
     drawFurnace(width * 0.5, floorY, scale * 1.15, 2.1);
     drawFurnace(width * 0.78, floorY, scale, 4.2);
     drawSteam();
-    drawConveyor(height * 0.8, 22);
+    drawConveyor(height * 0.73, 18, upperConveyorOffset, -1, ["ore", "coil"]);
+    drawConveyor(height * 0.85, 22, conveyorOffset, 1, ["ingot", "plate"]);
     drawHearthGlow();
     drawAmbientEmbers();
 
@@ -983,6 +1049,10 @@
   });
   setSpeedInput.addEventListener("input", () => {
     settings.speed = parseFloat(setSpeedInput.value);
+    saveSettings();
+  });
+  setBeltSpeedInput.addEventListener("input", () => {
+    settings.beltSpeed = parseFloat(setBeltSpeedInput.value);
     saveSettings();
   });
   setGridInput.addEventListener("change", () => {
