@@ -4,7 +4,7 @@
     { id: 2, name: "II. Bellows", meta: "3 belts • Faster materials • Collision challenges", spawnRate: 1.25, maxSparks: 6, life: 7.5, hazards: true, nodeCount: 0, beltCount: 3, beltMult: 1.25 },
     { id: 3, name: "III. Temper", meta: "3 belts • Hot steel • Faster hazards", spawnRate: 1.0, maxSparks: 7, life: 6.2, hazards: true, nodeCount: 0, beltCount: 3, beltMult: 1.45 },
     { id: 4, name: "IV. Quench", meta: "3 belts • Rapid flow • Heavy traffic", spawnRate: 0.8, maxSparks: 8, life: 5.0, hazards: true, nodeCount: 0, beltCount: 3, beltMult: 1.7 },
-    { id: 5, name: "V. Masterwork", meta: "3 belts • White heat • Max speed", spawnRate: 0.65, maxSparks: 9, life: 4.2, hazards: true, nodeCount: 0, beltCount: 3, beltMult: 1.95 },
+    { id: 5, name: "V. Masterwork", meta: "Ultimate • 4 rheostats • Fast belts • Auto-mirrors • All hazards", spawnRate: 0.65, maxSparks: 9, life: 4.2, hazards: true, nodeCount: 4, beltCount: 3, beltMult: 2.1, autoMirrors: true },
   ];
 
   const DEFAULT_SETTINGS = {
@@ -111,6 +111,7 @@
   let draftTimer = 5.5;
   let activeDraft = null; // { dir: 1|-1, warn: number, life: number, y: number, bandH: number }
   let smokeTimer = 4.0;
+  let autoMirrorTimer = 4.5;
   let shakeTime = 0;
   let shakeIntensity = 0;
   let invulnTimer = 0;
@@ -417,11 +418,19 @@
     activeDraft = null;
     draftTimer = Math.max(4.0, 6.5 - selectedLevel.id * 0.4);
     smokeTimer = Math.max(3.0, 5.2 - selectedLevel.id * 0.35);
+    autoMirrorTimer = 4.2;
     rheostatNodes = [];
-    if (selectedLevel.nodeCount > 0) {
+    if (selectedLevel.nodeCount === 2) {
       rheostatNodes = [
         { rx: 0.3, ry: 0.56, delta: -15, label: "−15 Ω", cooldown: 0, pulse: 0 },
         { rx: 0.7, ry: 0.56, delta: +15, label: "+15 Ω", cooldown: 0, pulse: Math.PI },
+      ];
+    } else if (selectedLevel.nodeCount >= 4) {
+      rheostatNodes = [
+        { rx: 0.2, ry: 0.42, delta: -20, label: "−20 Ω", cooldown: 0, pulse: 0 },
+        { rx: 0.8, ry: 0.42, delta: +20, label: "+20 Ω", cooldown: 0, pulse: Math.PI * 0.5 },
+        { rx: 0.32, ry: 0.68, delta: -15, label: "−15 Ω", cooldown: 0, pulse: Math.PI },
+        { rx: 0.68, ry: 0.68, delta: +15, label: "+15 Ω", cooldown: 0, pulse: Math.PI * 1.5 },
       ];
     }
     spawnTimer = 0.25;
@@ -695,6 +704,16 @@
         }
 
         if (s.life <= 0) smokeClouds.splice(i, 1);
+      }
+    }
+
+    // Ultimate level: mirrors automatically click by 45° periodically
+    if (selectedLevel.autoMirrors) {
+      autoMirrorTimer -= dt;
+      if (autoMirrorTimer <= 0) {
+        const m = mirrors[Math.floor(Math.random() * mirrors.length)];
+        m.targetAngle += Math.PI / 4;
+        autoMirrorTimer = 3.2;
       }
     }
 
