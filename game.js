@@ -53,6 +53,8 @@
   const setReducedInput = document.getElementById("set-reduced");
 
   const overlayEl = document.getElementById("overlay");
+  const overlayTitleEl = document.getElementById("overlay-title");
+  const overlaySubtitleEl = document.getElementById("overlay-subtitle");
   const overlayActionBtn = document.getElementById("overlay-action");
   const overlayMenuBtn = document.getElementById("overlay-menu");
 
@@ -93,11 +95,18 @@
   };
 
   let sparks = [];
+  let hazards = [];
+  let shockwaves = [];
   let particles = [];
   let ambientEmbers = [];
   let steamPuffs = [];
   let conveyorOffset = 0;
   let upperConveyorOffset = 0;
+  let hazardTimer = 2.0;
+  let shakeTime = 0;
+  let shakeIntensity = 0;
+  let invulnTimer = 0;
+  let gameOver = false;
 
   function loadSettings() {
     try {
@@ -289,20 +298,83 @@
     }
   }
 
+  function spawnHazard() {
+    const margin = 44;
+    const x = margin + Math.random() * Math.max(1, width - margin * 2);
+    const targetY = clamp(height * 0.28 + Math.random() * height * 0.56, 80, height - 48);
+    hazards.push({
+      x,
+      targetY,
+      y: -24,
+      radius: 14,
+      warnTime: Math.max(0.75, 1.35 - selectedLevel.id * 0.1),
+      warnElapsed: 0,
+      falling: false,
+      vy: 0,
+      impacted: false,
+    });
+  }
+
+  function triggerHitFlash() {
+    canvasWrap.classList.remove("hit-flash");
+    void canvasWrap.offsetWidth;
+    canvasWrap.classList.add("hit-flash");
+  }
+
+  function applyDamage(sourceX, sourceY) {
+    if (invulnTimer > 0 || gameOver) return;
+    lives = Math.max(0, lives - 1);
+    invulnTimer = 1.25;
+    shakeTime = 0.28;
+    shakeIntensity = 9;
+    triggerHitFlash();
+
+    // Knockback away from impact point
+    const dx = player.x - sourceX;
+    const dy = player.y - sourceY;
+    const dist = Math.max(1, Math.hypot(dx, dy));
+    player.vx += (dx / dist) * 320;
+    player.vy += (dy / dist) * 260;
+
+    shockwaves.push({ x: sourceX, y: sourceY, r: 8, maxR: 68, life: 0.35, maxLife: 0.35, color: "#ff5a26" });
+    burstParticles(player.x, player.y, "#ff4a1f", 22);
+    updateHUD();
+
+    if (lives <= 0) {
+      gameOver = true;
+      paused = true;
+      overlayTitleEl.textContent = "Forge Extinguished";
+      overlaySubtitleEl.textContent = `Final Score: ${score} · Level ${selectedLevel.id} (${formatTime(elapsedTime)})`;
+      overlayActionBtn.textContent = "Retry";
+      overlayEl.classList.remove("hidden");
+    }
+  }
+
   function resetGame() {
     score = 0;
     lives = maxLives;
     elapsedTime = 0;
     resistance = 50;
+    gameOver = false;
+    invulnTimer = 0;
+    shakeTime = 0;
+    shakeIntensity = 0;
     sparks = [];
+    hazards = [];
+    shockwaves = [];
     particles = [];
     spawnTimer = 0.25;
+    hazardTimer = Math.max(1.2, 2.4 - selectedLevel.id * 0.2);
     player.x = width / 2;
     player.y = height / 2;
     player.vx = 0;
     player.vy = 0;
     player.facing = 1;
     player.speedRatio = 0;
+
+    overlayTitleEl.textContent = "Paused";
+    overlaySubtitleEl.textContent = "Move with WASD / Arrow keys or drag on the canvas.";
+    overlayActionBtn.textContent = "Resume";
 
     for (let i = 0; i < Math.min(4, selectedLevel.maxSparks); i++) {
       spawnSpark();
@@ -357,6 +429,9 @@
 
   function updateGame(dt) {
     elapsedTime += dt;
+    if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - dt);
+    if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+
     // Gentle resistance drift toward baseline based on level heat
     const baselineRes = 35 + selectedLevel.id * 10;
     resistance += (baselineRes - resistance) * Math.min(1, dt * 0.25);
@@ -447,6 +522,83 @@
       }
 
       if (s.life <= 0) sparks.splice(i, 1);
+    }
+
+    // Falling molten slag hazards with warning telegraphs
+    hazardTimer -= dt;
+    if (hazardTimer <= 0 && hazards.length < 2 + Math.floor(selectedLevel.id / 2)) {
+      spawnHazard();
+      hazardTimer = Math.max(0.95, 2.5 - selectedLevel.id * 0.28) * (0.85 + Math.random() * 0.35);
+    }
+
+    for (let i = hazards.length - 1; i >= 0; i--) {
+      const h = hazards[i];
+      if (!h.falling) {
+        h.warnElapsed += dt;
+        if (h.warnElapsed >= h.warnTime) {
+          h.falling = true;
+          h.vy = 260;
+        }
+        continue;
+      }
+
+      h.vy += 920 * dt;
+      h.y += h.vy * dt;
+
+      // Trailing ember particle while falling
+      if (Math.random() < 0.65) {
+        particles.push({
+          x: h.x + (Math.random() - 0.5) * 8,
+          y: h.y - 6,
+          vx: (Math.random() - 0.5) * 35,
+          vy: -40 - Math.random() * 50,
+          life: 0.25,
+          maxLife: 0.25,
+          size: 2.2,
+          color: "#ff8c2e",
+        });
+      }
+
+      // Check direct player collision mid-fall
+      if (Math.hypot(player.x - h.x, player.y - h.y) < player.radius + h.radius - 2) {
+        applyDamage(h.x, h.y);
+        hazards.splice(i, 1);
+        continue;
+      }
+
+      // Check floor impact
+      if (h.y >= h.targetY) {
+        h.y = h.targetY;
+        shockwaves.push({
+          x: h.x,
+          y: h.targetY,
+          r: 6,
+          maxR: 46,
+          life: 0.32,
+          maxLife: 0.32,
+          color: "#ff9436",
+        });
+        burstParticles(h.x, h.targetY, "#ff7b29", 18);
+
+        // Splash damage if player is inside blast radius
+        if (Math.hypot(player.x - h.x, player.y - h.targetY) < player.radius + 30) {
+          applyDamage(h.x, h.targetY);
+        } else {
+          shakeTime = Math.max(shakeTime, 0.12);
+          shakeIntensity = Math.max(shakeIntensity, 3.5);
+        }
+
+        hazards.splice(i, 1);
+      }
+    }
+
+    // Update shockwaves
+    for (let i = shockwaves.length - 1; i >= 0; i--) {
+      const sw = shockwaves[i];
+      sw.life -= dt;
+      const t = 1 - Math.max(0, sw.life / sw.maxLife);
+      sw.r = sw.maxR * t;
+      if (sw.life <= 0) shockwaves.splice(i, 1);
     }
 
     updateHUD();
@@ -845,9 +997,77 @@
     }
   }
 
+  function drawHazards() {
+    for (const h of hazards) {
+      const progress = clamp(h.warnElapsed / h.warnTime, 0, 1);
+
+      // Pulsing ground warning telegraph
+      ctx.save();
+      ctx.translate(h.x, h.targetY);
+      const pulse = 0.7 + Math.sin(glowPhase * 9) * 0.3;
+      const ringR = 26;
+
+      ctx.fillStyle = `rgba(255, 65, 25, ${0.14 + progress * 0.22})`;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, ringR, ringR * 0.48, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(255, 110, 48, ${0.45 + pulse * 0.5})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, ringR * (1 - progress * 0.38), ringR * 0.48 * (1 - progress * 0.38), 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (!h.falling) {
+        ctx.fillStyle = `rgba(255, 232, 175, ${0.65 + pulse * 0.35})`;
+        ctx.font = "bold 14px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("!", 0, -10);
+      }
+      ctx.restore();
+
+      // Falling molten slag drop
+      if (h.falling) {
+        const g = ctx.createRadialGradient(h.x, h.y, 2, h.x, h.y, h.radius * 2.2);
+        g.addColorStop(0, "rgba(255, 240, 180, 1)");
+        g.addColorStop(0.45, "rgba(255, 92, 24, 0.85)");
+        g.addColorStop(1, "rgba(255, 50, 10, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, h.radius * 2.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#ffe8a3";
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, h.radius * 0.65, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawShockwaves() {
+    for (const sw of shockwaves) {
+      const alpha = clamp(sw.life / sw.maxLife, 0, 1);
+      ctx.save();
+      ctx.strokeStyle = sw.color;
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.lineWidth = 3 * alpha + 1;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   function render() {
     const floorY = height * 0.72;
     const scale = clamp(width / 1100, 0.65, 1.15);
+
+    ctx.save();
+    if (shakeTime > 0) {
+      const mag = shakeIntensity * (shakeTime / 0.28);
+      ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
+    }
 
     ctx.fillStyle = "#0b0a0c";
     ctx.fillRect(0, 0, width, height);
@@ -864,7 +1084,13 @@
     drawHearthGlow();
     drawAmbientEmbers();
 
-    if (mode !== "playing") return;
+    if (mode !== "playing") {
+      ctx.restore();
+      return;
+    }
+
+    drawHazards();
+    drawShockwaves();
 
     // Sparks
     for (const s of sparks) {
@@ -896,7 +1122,10 @@
     }
     ctx.globalAlpha = 1;
 
-    drawPlayer();
+    if (invulnTimer <= 0 || Math.floor(invulnTimer * 14) % 2 === 0) {
+      drawPlayer();
+    }
+    ctx.restore();
   }
 
   function drawPlayer() {
@@ -1131,7 +1360,13 @@
 
   menuBtn.addEventListener("click", openMenu);
   pauseBtn.addEventListener("click", () => setPaused(!paused));
-  overlayActionBtn.addEventListener("click", () => setPaused(false));
+  overlayActionBtn.addEventListener("click", () => {
+    if (gameOver) {
+      resetGame();
+    } else {
+      setPaused(false);
+    }
+  });
   overlayMenuBtn.addEventListener("click", openMenu);
   restartBtn.addEventListener("click", resetGame);
 
