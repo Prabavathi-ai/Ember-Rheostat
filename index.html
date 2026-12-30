@@ -3,18 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Ember Rheostat — HTML5 Canvas</title>
+  <title>Ember Rheostat — Forge &amp; Canvas</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div id="game-shell">
-    <header class="hud">
+    <header class="hud hidden" id="hud">
       <div class="hud-left">
         <span class="title">EMBER RHEOSTAT</span>
+        <span id="level-badge" class="metric badge">LVL 1</span>
         <span id="score" class="metric">SCORE 0</span>
       </div>
       <div class="hud-right">
         <span id="size-readout" class="metric muted">0×0</span>
+        <button id="btn-menu" type="button" class="btn">Menu</button>
         <button id="toggle-pause" type="button" class="btn">Pause</button>
         <button id="btn-restart" type="button" class="btn">Restart</button>
       </div>
@@ -23,11 +25,170 @@
     <main id="canvas-wrap">
       <canvas id="game-canvas" aria-label="HTML5 Canvas Game"></canvas>
 
+      <!-- Animated Blacksmith Main Menu & Sub-panels -->
+      <section id="menu-layer" class="menu-layer" aria-label="Main Menu">
+        <div class="forge-vignette" aria-hidden="true"></div>
+
+        <!-- Home Menu -->
+        <div id="panel-main" class="menu-panel active">
+          <div class="brand-emblem" aria-hidden="true">
+            <svg viewBox="0 0 64 40" class="anvil-icon" focusable="false">
+              <path d="M8 14h34l10-6c1.5 5-1.5 11-9 13h-6l-2 9h8l3 6H18l3-6h8l-2-9H16c-5 0-9-3-8-7Z" />
+              <rect x="20" y="34" width="24" height="3" rx="1.5" />
+            </svg>
+          </div>
+          <h1 class="forge-title">EMBER<br /><span>RHEOSTAT</span></h1>
+          <div class="heat-rule" aria-hidden="true"></div>
+          <p class="forge-subtitle">Shape the heat. Capture the sparks. Master the anvil.</p>
+
+          <nav class="menu-nav" aria-label="Primary menu">
+            <button id="nav-play" type="button" class="forge-btn forge-btn-primary">
+              <span class="rivet"></span>
+              <span class="btn-label">Play</span>
+              <span class="rivet"></span>
+            </button>
+            <button id="nav-levels" type="button" class="forge-btn">
+              <span class="rivet"></span>
+              <span class="btn-label">Levels</span>
+              <span class="rivet"></span>
+            </button>
+            <button id="nav-settings" type="button" class="forge-btn">
+              <span class="rivet"></span>
+              <span class="btn-label">Settings</span>
+              <span class="rivet"></span>
+            </button>
+            <button id="nav-instructions" type="button" class="forge-btn">
+              <span class="rivet"></span>
+              <span class="btn-label">Instructions</span>
+              <span class="rivet"></span>
+            </button>
+          </nav>
+
+          <div class="menu-footer">Selected: <strong id="selected-level-label">I. Kindling</strong></div>
+        </div>
+
+        <!-- Levels Panel -->
+        <div id="panel-levels" class="menu-panel sub-panel" aria-labelledby="levels-heading">
+          <div class="sub-header">
+            <h2 id="levels-heading">Forge Trials</h2>
+            <button type="button" class="btn-back" data-back>Back</button>
+          </div>
+          <p class="panel-desc">Choose your forge stage. Higher trials stoke faster sparks and denser embers.</p>
+          <div id="level-grid" class="level-grid"></div>
+          <div class="panel-actions">
+            <button id="levels-start" type="button" class="forge-btn forge-btn-primary">
+              <span class="rivet"></span>
+              <span class="btn-label">Enter the Forge</span>
+              <span class="rivet"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Settings Panel -->
+        <div id="panel-settings" class="menu-panel sub-panel" aria-labelledby="settings-heading">
+          <div class="sub-header">
+            <h2 id="settings-heading">Bellows &amp; Settings</h2>
+            <button type="button" class="btn-back" data-back>Back</button>
+          </div>
+          <p class="panel-desc">Tune the forge atmosphere and controls to your liking.</p>
+
+          <div class="settings-list">
+            <label class="setting-row">
+              <span>
+                <strong>Ember Glow</strong>
+                <small>Brightness of the hearth fire and spark halos</small>
+              </span>
+              <input id="set-glow" type="range" min="0.4" max="1.6" step="0.1" value="1" />
+            </label>
+
+            <label class="setting-row">
+              <span>
+                <strong>Control Speed</strong>
+                <small>Responsiveness of the ember orb</small>
+              </span>
+              <input id="set-speed" type="range" min="0.6" max="1.6" step="0.1" value="1" />
+            </label>
+
+            <label class="setting-row toggle-row">
+              <span>
+                <strong>Anvil Grid</strong>
+                <small>Show subtle blueprint grid behind the forge</small>
+              </span>
+              <input id="set-grid" type="checkbox" checked />
+            </label>
+
+            <label class="setting-row toggle-row">
+              <span>
+                <strong>Reduced Motion</strong>
+                <small>Calm the rising ember animation</small>
+              </span>
+              <input id="set-reduced" type="checkbox" />
+            </label>
+          </div>
+
+          <div class="panel-actions">
+            <button id="settings-reset" type="button" class="forge-btn">
+              <span class="rivet"></span>
+              <span class="btn-label">Reset Defaults</span>
+              <span class="rivet"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Instructions Panel -->
+        <div id="panel-instructions" class="menu-panel sub-panel" aria-labelledby="instructions-heading">
+          <div class="sub-header">
+            <h2 id="instructions-heading">Smith’s Guide</h2>
+            <button type="button" class="btn-back" data-back>Back</button>
+          </div>
+          <p class="panel-desc">Read the forged laws before stepping up to the anvil.</p>
+
+          <ul class="guide-list">
+            <li>
+              <kbd>WASD</kbd> / <kbd>Arrows</kbd>
+              <span>Guide the ember orb across the forge floor.</span>
+            </li>
+            <li>
+              <kbd>Drag</kbd> / <kbd>Touch</kbd>
+              <span>Pull the orb directly with your pointer or finger.</span>
+            </li>
+            <li>
+              <kbd>P</kbd> / <kbd>Space</kbd>
+              <span>Pause or resume the forge at any moment.</span>
+            </li>
+            <li>
+              <span class="guide-dot" aria-hidden="true"></span>
+              <span>Collect glowing sparks before they cool to earn <strong>+10</strong> points each.</span>
+            </li>
+          </ul>
+
+          <div class="panel-actions">
+            <button type="button" class="forge-btn forge-btn-primary" data-back>
+              <span class="rivet"></span>
+              <span class="btn-label">Understood</span>
+              <span class="rivet"></span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pause Overlay (during active gameplay) -->
       <div id="overlay" class="overlay hidden" role="dialog" aria-live="polite">
         <div class="overlay-card">
           <h1 id="overlay-title">Paused</h1>
           <p id="overlay-subtitle">Move with WASD / Arrow keys or drag on the canvas.</p>
-          <button id="overlay-action" type="button" class="btn btn-primary">Resume</button>
+          <div class="overlay-buttons">
+            <button id="overlay-action" type="button" class="forge-btn forge-btn-primary">
+              <span class="rivet"></span>
+              <span class="btn-label">Resume</span>
+              <span class="rivet"></span>
+            </button>
+            <button id="overlay-menu" type="button" class="forge-btn">
+              <span class="rivet"></span>
+              <span class="btn-label">Main Menu</span>
+              <span class="rivet"></span>
+            </button>
+          </div>
         </div>
       </div>
     </main>
