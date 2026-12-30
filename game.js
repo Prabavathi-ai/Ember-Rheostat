@@ -193,7 +193,7 @@
       noiseGain.connect(ac.destination);
       noise.start();
 
-      // Subtle warm forge drone (background music bed)
+      // Subtle warm forge drone chord (D2 + A2 harmonic pad)
       const drone = ac.createOscillator();
       drone.type = "triangle";
       drone.frequency.value = 73.42; // D2
@@ -203,7 +203,26 @@
       droneGain.connect(ac.destination);
       drone.start();
 
-      ambientNodes = { noise, noiseGain, drone, droneGain };
+      const fifth = ac.createOscillator();
+      fifth.type = "sine";
+      fifth.frequency.value = 110.0; // A2
+      const fifthGain = ac.createGain();
+      fifthGain.gain.value = 0.015;
+      fifth.connect(fifthGain);
+      fifthGain.connect(ac.destination);
+      fifth.start();
+
+      // Gentle breathing LFO on the furnace lowpass filter
+      const lfo = ac.createOscillator();
+      lfo.type = "sine";
+      lfo.frequency.value = 0.22;
+      const lfoGain = ac.createGain();
+      lfoGain.gain.value = 75;
+      lfo.connect(lfoGain);
+      lfoGain.connect(filter.frequency);
+      lfo.start();
+
+      ambientNodes = { noise, noiseGain, drone, droneGain, fifth, fifthGain, lfo };
     } catch {
       // ignore audio init errors
     }
@@ -215,6 +234,115 @@
     if (ambientNodes && audioCtx) {
       ambientNodes.noiseGain.gain.setTargetAtTime(audioMuted ? 0 : 0.07, audioCtx.currentTime, 0.15);
       ambientNodes.droneGain.gain.setTargetAtTime(audioMuted ? 0 : 0.025, audioCtx.currentTime, 0.15);
+      ambientNodes.fifthGain.gain.setTargetAtTime(audioMuted ? 0 : 0.015, audioCtx.currentTime, 0.15);
+    }
+  }
+
+  function playSparkSound() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    try {
+      const now = ac.currentTime;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(587.33 + selectedLevel.id * 45, now);
+      osc.frequency.exponentialRampToValueAtTime(880 + selectedLevel.id * 60, now + 0.09);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.13);
+    } catch {
+      // ignore
+    }
+  }
+
+  function playPowerUpSound() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    try {
+      [523.25, 659.25, 783.99].forEach((freq, i) => {
+        const start = ac.currentTime + i * 0.055;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.09, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(start);
+        osc.stop(start + 0.17);
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  function playDashSound() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    try {
+      const now = ac.currentTime;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(90, now + 0.12);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.14);
+    } catch {
+      // ignore
+    }
+  }
+
+  function playGameOverSound() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    try {
+      [261.63, 220, 174.61].forEach((freq, i) => {
+        const start = ac.currentTime + i * 0.14;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.08, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.28);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(start);
+        osc.stop(start + 0.3);
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  function playLevelStartSound() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    try {
+      const now = ac.currentTime;
+      const base = 220 + selectedLevel.id * 28;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(base, now);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.5, now + 0.18);
+      gain.gain.setValueAtTime(0.1, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    } catch {
+      // ignore
     }
   }
 
@@ -432,6 +560,7 @@
     hudEl.classList.remove("hidden");
     switchConsoleEl.classList.remove("hidden");
     startAmbientAudio();
+    playLevelStartSound();
     resetGame();
   }
 
@@ -575,6 +704,7 @@
     if (lives <= 0) {
       gameOver = true;
       paused = true;
+      playGameOverSound();
       overlayTitleEl.textContent = "Forge Extinguished";
       overlaySubtitleEl.textContent = `Final Score: ${score} · Level ${selectedLevel.id} (${formatTime(elapsedTime)})`;
       overlayActionBtn.textContent = "Retry";
@@ -844,6 +974,7 @@
         score += 10;
         resistance = clamp(resistance + 6, 0, 100);
         player.hammerStrike = 1;
+        playSparkSound();
         burstParticles(s.x, s.y, "#ffb347", 16);
         sparks.splice(i, 1);
         if (boss) {
@@ -1123,7 +1254,7 @@
           maxLife: 0.38,
           color: pu.type === "life" ? "#ff5c7a" : "#4fd1ff",
         });
-        playSwitchSound(true);
+        playPowerUpSound();
         powerUps.splice(i, 1);
         continue;
       }
@@ -2273,7 +2404,7 @@
       player.dashCooldown = 1.1;
       player.dashTimer = 0.2;
       burstParticles(player.x, player.y + 8, "#ff9d42", 12);
-      playSwitchSound(true);
+      playDashSound();
       return;
     }
     if (e.code === "KeyQ" || e.code === "BracketLeft") {
