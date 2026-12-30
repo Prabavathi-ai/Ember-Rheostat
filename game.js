@@ -116,6 +116,13 @@
     vent: false,
   };
 
+  // Three forged mirror panels paired with the mechanical switches (rotate +45 deg per toggle)
+  const mirrors = [
+    { key: "bellows", rx: 0.16, ry: 0.44, angle: 0, targetAngle: 0 },
+    { key: "belts", rx: 0.5, ry: 0.34, angle: 0, targetAngle: 0 },
+    { key: "vent", rx: 0.84, ry: 0.44, angle: 0, targetAngle: 0 },
+  ];
+
   let audioCtx = null;
   function playSwitchSound(isOn) {
     try {
@@ -449,6 +456,12 @@
       if (e.y < -18 || e.x < -30 || e.x > width + 30) {
         ambientEmbers[i] = createAmbientEmber(false);
       }
+    }
+
+    // Smoothly rotate mirror panels toward their 45° target angles
+    const lerp = Math.min(1, dt * 10);
+    for (const m of mirrors) {
+      m.angle += (m.targetAngle - m.angle) * lerp;
     }
 
     // Spawn occasional steam puffs from overhead pipe valves
@@ -995,6 +1008,72 @@
     }
   }
 
+  function drawMirrorPanels() {
+    const scale = clamp(width / 1100, 0.72, 1.15);
+    const panelLen = 58 * scale;
+
+    for (const m of mirrors) {
+      const mx = width * m.rx;
+      const my = height * m.ry;
+      const active = switches[m.key];
+
+      ctx.save();
+      ctx.translate(mx, my);
+
+      // Subtle brass wall mount ring
+      ctx.strokeStyle = active ? "rgba(255, 179, 71, 0.55)" : "rgba(201, 151, 76, 0.25)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, panelLen * 0.62, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Rotating mirror assembly
+      ctx.rotate(m.angle);
+
+      // Soft reflected light cone
+      const beamAlpha = (active ? 0.2 : 0.08) * settings.glow;
+      const beam = ctx.createLinearGradient(0, 0, 0, -panelLen * 1.45);
+      beam.addColorStop(0, `rgba(255, 214, 140, ${beamAlpha})`);
+      beam.addColorStop(1, "rgba(255, 150, 60, 0)");
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(-panelLen * 0.42, -5);
+      ctx.lineTo(panelLen * 0.42, -5);
+      ctx.lineTo(panelLen * 0.68, -panelLen * 1.45);
+      ctx.lineTo(-panelLen * 0.68, -panelLen * 1.45);
+      ctx.closePath();
+      ctx.fill();
+
+      // Brass mirror backing frame
+      ctx.fillStyle = "#3a2d28";
+      ctx.beginPath();
+      ctx.roundRect(-panelLen * 0.5, -5, panelLen, 11, 4);
+      ctx.fill();
+      ctx.strokeStyle = "#c9974c";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Reflective glass strip
+      const glassGrad = ctx.createLinearGradient(-panelLen * 0.45, 0, panelLen * 0.45, 0);
+      glassGrad.addColorStop(0, "#4f6278");
+      glassGrad.addColorStop(0.45, active ? "#fff0c4" : "#b8cce0");
+      glassGrad.addColorStop(1, "#3b4c5e");
+      ctx.fillStyle = glassGrad;
+      ctx.fillRect(-panelLen * 0.44, -4, panelLen * 0.88, 4.5);
+
+      // Center pivot bolt
+      ctx.fillStyle = "#e0b366";
+      ctx.beginPath();
+      ctx.arc(0, 0.5, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#4d351d";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
   function drawSteam() {
     for (const s of steamPuffs) {
       const t = s.life / s.maxLife;
@@ -1118,6 +1197,7 @@
     drawFurnace(width * 0.22, floorY, scale, 0.0);
     drawFurnace(width * 0.5, floorY, scale * 1.15, 2.1);
     drawFurnace(width * 0.78, floorY, scale, 4.2);
+    drawMirrorPanels();
     drawSteam();
     drawConveyor(height * 0.73, 18, upperConveyorOffset, -1, ["ore", "coil"]);
     drawConveyor(height * 0.85, 22, conveyorOffset, 1, ["ingot", "plate"]);
@@ -1432,6 +1512,8 @@
       switches[key] = !switches[key];
       btn.classList.toggle("active", switches[key]);
       btn.setAttribute("aria-pressed", String(switches[key]));
+      const mirror = mirrors.find((m) => m.key === key);
+      if (mirror) mirror.targetAngle += Math.PI / 4; // exact 45 degrees
       playSwitchSound(switches[key]);
     });
   });
