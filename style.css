@@ -877,13 +877,36 @@ input[type="checkbox"]:focus-visible {
   gap: 10px;
 }
 
+@media (max-width: 768px) {
+  .hud {
+    padding: 6px 12px;
+    gap: 8px;
+  }
+
+  .hud-stat {
+    padding: 3px 8px;
+  }
+
+  .switch-console {
+    right: 10px;
+    bottom: 10px;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+}
+
 @media (max-width: 560px) {
   #size-readout {
     display: none;
   }
 
   .hud {
-    padding: 0 10px;
+    padding: 6px 10px;
+  }
+
+  .hud-resistance {
+    min-width: 145px;
+    flex: 1 1 100%;
   }
 
   .sub-panel {
@@ -892,5 +915,33 @@ input[type="checkbox"]:focus-visible {
 
   .setting-row input[type="range"] {
     width: 100px;
+  }
+
+  .mech-switch {
+    padding: 5px 6px;
+  }
+
+  .switch-track {
+    width: 20px;
+    height: 30px;
+  }
+
+  .switch-lever {
+    width: 12px;
+    height: 12px;
+  }
+
+  .mech-switch.active .switch-lever {
+    transform: translateY(-10px);
+  }
+}
+
+/* Smooth reduced-motion respect for UI animations */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }
